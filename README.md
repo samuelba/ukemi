@@ -1,9 +1,13 @@
-# Ukemi: Jujutsu (jj) GUI
-
-[![CI](https://github.com/samuelba/ukemi/actions/workflows/ci.yml/badge.svg)](https://github.com/samuelba/ukemi/actions/workflows/ci.yml)
+<h1 align="center">Ukemi: Jujutsu (jj) GUI</h1>
 
 <p align="center">
-  <img src="resources/icon.png" alt="Ukemi logo" width="128">
+  <img src="resources/icon.png" width="96" alt="Ukemi logo">
+</p>
+
+<p align="center">
+  <a href="https://github.com/samuelba/ukemi/actions/workflows/ci.yml"><img src="https://github.com/samuelba/ukemi/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/samuelba/ukemi/releases/latest"><img src="https://img.shields.io/github/v/release/samuelba/ukemi" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/samuelba/ukemi" alt="License"></a>
 </p>
 
 Ukemi is a visual interface for [Jujutsu (jj)](https://jj-vcs.github.io/jj/) in VS Code, Cursor, or its own window. In judo, _ukemi_ is the art of falling safely. With jj and `undo`, every change is safe to try.
