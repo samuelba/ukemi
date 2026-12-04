@@ -10,7 +10,7 @@ import { isVersionAtLeast, parseVersion, type JjVersion } from './parse'
 
 const execFileAsync = promisify(execFile)
 
-export const MIN_JJ_VERSION: JjVersion = { major: 0, minor: 40, patch: 0 }
+export const MIN_JJ_VERSION: JjVersion = { major: 0, minor: 46, patch: 0 }
 const VERSION_PROBE_TIMEOUT_MS = 5_000
 
 export interface ReleaseAsset {

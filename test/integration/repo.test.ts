@@ -760,10 +760,7 @@ describe('mutations', () => {
     expect(names).toEqual(['default', 'second'])
   })
 
-  test('addWorkspace creates a Git worktree or not, as asked', async (ctx) => {
-    if (!(await repo.canColocateWorkspaces())) {
-      ctx.skip()
-    }
+  test('addWorkspace creates a Git worktree or not, as asked', async () => {
     const withWorktree = join(fixture.dir, 'repo-git')
     const plain = join(fixture.dir, 'repo-plain')
 

@@ -2454,7 +2454,7 @@
             "Always create a Git worktree, so git and editor tools work in the workspace.",
             "Never create a Git worktree. The workspace has only a `.jj` folder."
           ],
-          "markdownDescription": "Whether a new workspace in a colocated repository gets its own Git worktree. Needs jj 0.46 or later. Has no effect in a repository that is not colocated."
+          "markdownDescription": "Whether a new workspace in a colocated repository gets its own Git worktree. Has no effect in a repository that is not colocated."
         },
         "ukemi.changedFilesView": {
           "type": "string",

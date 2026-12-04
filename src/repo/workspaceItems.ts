@@ -260,13 +260,12 @@ export function workspaceFolder(parent: string, repoRoot: string, name: string):
 }
 
 // The --colocate choice for `workspace add`: undefined lets jj decide. It applies only to a
-// colocated repository and a jj that has the flag.
+// colocated repository.
 export function workspaceColocation(
   mode: 'auto' | 'always' | 'never',
   isColocated: boolean,
-  canColocate: boolean,
 ): boolean | undefined {
-  if (mode === 'auto' || !isColocated || !canColocate) {
+  if (mode === 'auto' || !isColocated) {
     return undefined
   }
   return mode === 'always'
