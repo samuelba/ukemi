@@ -16,7 +16,8 @@ const INDEX_LOCK_DELAY_MS = 500
 // How long jj and its helpers get to end after SIGTERM before they are killed.
 const KILL_GRACE_MS = 3_000
 
-const GLOBAL_ARGS = ['--color=never', '--no-pager']
+// Word wrap would break the JSON that the templates print.
+const GLOBAL_ARGS = ['--color=never', '--no-pager', '--config=ui.log-word-wrap=false']
 
 export interface RunOptions {
   cwd: string
@@ -27,6 +28,8 @@ export interface RunOptions {
   env?: Readonly<Record<string, string>>
   // Nobody waits for the result, like a snapshot or an auto-fetch: warnings are only logged.
   background?: boolean
+  // A warning about what the caller asked for on purpose: it is only logged.
+  expectedWarning?: RegExp
 }
 
 export interface JjWarning {
@@ -401,7 +404,7 @@ export class JjRunner {
     const quiet = options.background || options.ignoreWorkingCopy
     for (const text of stderrWarnings(stderr)) {
       this.logger.warn(`${repoTag(options.cwd)} ${text}`)
-      if (!quiet) {
+      if (!quiet && !options.expectedWarning?.test(text)) {
         this.warningHandler?.({ cwd: options.cwd, args: options.args, text })
       }
     }

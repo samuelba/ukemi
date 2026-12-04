@@ -47,7 +47,11 @@ describe('JjRunner environment', () => {
 })
 
 describe('JjRunner warnings', () => {
-  async function warningsOf(options: { background?: boolean; ignoreWorkingCopy?: boolean }) {
+  async function warningsOf(options: {
+    background?: boolean
+    ignoreWorkingCopy?: boolean
+    expectedWarning?: RegExp
+  }) {
     const dir = mkdtempSync(join(tmpdir(), 'ukemi-runner-'))
     const fake = join(dir, 'jj')
     writeFileSync(
@@ -78,6 +82,13 @@ describe('JjRunner warnings', () => {
     expect((await warningsOf({ background: true })).shown).toEqual([])
     expect((await warningsOf({ ignoreWorkingCopy: true })).shown).toEqual([])
     expect((await warningsOf({ background: true })).logged).toHaveLength(1)
+  })
+
+  test('only logs the warning the caller expects', async () => {
+    const expected = await warningsOf({ expectedWarning: /^No matching bookmarks/ })
+    expect(expected.shown).toEqual([])
+    expect(expected.logged).toHaveLength(1)
+    expect((await warningsOf({ expectedWarning: /^Something else/ })).shown).toHaveLength(1)
   })
 })
 

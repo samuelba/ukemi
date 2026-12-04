@@ -146,7 +146,10 @@ export class JjRepo {
 
   private mutate(
     args: readonly string[],
-    options: Pick<RunOptions, 'stdin' | 'timeoutMs' | 'env' | 'background'> = {},
+    options: Pick<
+      RunOptions,
+      'stdin' | 'timeoutMs' | 'env' | 'background' | 'expectedWarning'
+    > = {},
   ) {
     if (this.operationId !== null) {
       throw new Error('jj commands cannot run at an old operation')
@@ -683,8 +686,12 @@ export class JjRepo {
     return this.mutate(['file', 'untrack', ...paths.map(rootFileset)])
   }
 
+  // jj before 0.48 refuses a backwards move without --allow-backwards; 0.48 ignores the flag and
+  // warns about the move instead.
   setBookmark(name: string, commitId: string) {
-    return this.mutate(['bookmark', 'set', jjString(name), '-r', commitId, '--allow-backwards'])
+    return this.mutate(['bookmark', 'set', jjString(name), '-r', commitId, '--allow-backwards'], {
+      expectedWarning: /^Moving bookmarks backwards or sideways/,
+    })
   }
 
   advanceBookmark(commitId: string) {
