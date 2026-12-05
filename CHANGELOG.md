@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.21.0](https://github.com/samuelba/ukemi/compare/v0.20.0...v0.21.0) (2026-12-05)
+
+
+### ⚠ BREAKING CHANGES
+
+* Ukemi no longer accepts jj older than 0.46. It offers to download jj 0.48 instead.
+
+### Features
+
+* download jj 0.48.0 and hide its backwards bookmark warning ([d765a4c](https://github.com/samuelba/ukemi/commit/d765a4c7c7acc49dcb35903ebf4a77b71b5dc349))
+* require jj 0.46 or later ([867c9a4](https://github.com/samuelba/ukemi/commit/867c9a4fae6950570dfdef9c073736a7385e6644))
+
 ## [0.20.0](https://github.com/samuelba/ukemi/compare/v0.19.2...v0.20.0) (2026-11-24)
 
 
