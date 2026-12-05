@@ -46,7 +46,7 @@ There are two ways to use Ukemi:
 - Linux (tested on Ubuntu 24.04 and Fedora 44).
 - Windows
 - macOS
-- jj 0.40 or later. Ukemi downloads jj 0.47 when you agree.
+- jj 0.46 or later. Ukemi downloads jj 0.48 when you agree.
 
 ## Suggested descriptions
 

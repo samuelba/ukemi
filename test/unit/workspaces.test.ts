@@ -135,11 +135,10 @@ describe('workspace folder', () => {
 
 describe('workspaceColocation', () => {
   test('passes a flag only for a colocated repository and a jj that has it', () => {
-    expect(workspaceColocation('always', true, true)).toBe(true)
-    expect(workspaceColocation('never', true, true)).toBe(false)
-    expect(workspaceColocation('auto', true, true)).toBeUndefined()
-    expect(workspaceColocation('never', false, true)).toBeUndefined()
-    expect(workspaceColocation('always', true, false)).toBeUndefined()
+    expect(workspaceColocation('always', true)).toBe(true)
+    expect(workspaceColocation('never', true)).toBe(false)
+    expect(workspaceColocation('auto', true)).toBeUndefined()
+    expect(workspaceColocation('never', false)).toBeUndefined()
   })
 })
 

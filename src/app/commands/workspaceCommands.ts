@@ -152,11 +152,7 @@ export async function addWorkspace(
     )
     return
   }
-  const colocate = workspaceColocation(
-    config.workspaceGitWorktree,
-    model.repo.isColocated,
-    config.workspaceGitWorktree !== 'auto' && (await model.repo.canColocateWorkspaces()),
-  )
+  const colocate = workspaceColocation(config.workspaceGitWorktree, model.repo.isColocated)
   const created = await env.operations.run('Create workspace', model, async () => {
     await model.repo.addWorkspace(path, name, chosen.revision, colocate)
     return true

@@ -760,10 +760,7 @@ describe('mutations', () => {
     expect(names).toEqual(['default', 'second'])
   })
 
-  test('addWorkspace creates a Git worktree or not, as asked', async (ctx) => {
-    if (!(await repo.canColocateWorkspaces())) {
-      ctx.skip()
-    }
+  test('addWorkspace creates a Git worktree or not, as asked', async () => {
     const withWorktree = join(fixture.dir, 'repo-git')
     const plain = join(fixture.dir, 'repo-plain')
 
@@ -809,6 +806,41 @@ describe('bookmark advance', () => {
       (bookmark) => bookmark.name === 'feature' && bookmark.remote === null,
     )
     expect(feature?.commitId).toBe(child.commitId)
+  })
+})
+
+describe('word wrap', () => {
+  test('reads long descriptions when the user wraps log output', async () => {
+    jj(root, 'config', 'set', '--repo', 'ui.log-word-wrap', 'true')
+    const description = Array.from({ length: 60 }, () => 'word').join(' ')
+    jj(root, 'describe', '-m', description)
+
+    expect((await current()).description.trim()).toBe(description)
+  })
+})
+
+describe('bookmark set', () => {
+  test('moving a bookmark backwards reports no warning', async () => {
+    writeFile(root, 'a.txt', 'a\n')
+    jj(root, 'describe', '-m', 'parent')
+    const parent = await current()
+    jj(root, 'new')
+    writeFile(root, 'b.txt', 'b\n')
+    jj(root, 'describe', '-m', 'child')
+    const child = await current()
+    const runner = makeRunner()
+    const warnings: string[] = []
+    runner.onWarning((warning) => warnings.push(warning.text))
+    const watched = new JjRepo(root, runner)
+    await watched.setBookmark('feature', child.commitId)
+
+    await watched.setBookmark('feature', parent.commitId)
+
+    const feature = (await watched.bookmarkList()).find(
+      (bookmark) => bookmark.name === 'feature' && bookmark.remote === null,
+    )
+    expect(feature?.commitId).toBe(parent.commitId)
+    expect(warnings).toEqual([])
   })
 })
 

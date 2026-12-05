@@ -10,7 +10,7 @@ import { isVersionAtLeast, parseVersion, type JjVersion } from './parse'
 
 const execFileAsync = promisify(execFile)
 
-export const MIN_JJ_VERSION: JjVersion = { major: 0, minor: 40, patch: 0 }
+export const MIN_JJ_VERSION: JjVersion = { major: 0, minor: 46, patch: 0 }
 const VERSION_PROBE_TIMEOUT_MS = 5_000
 
 export interface ReleaseAsset {
@@ -21,31 +21,31 @@ export interface ReleaseAsset {
 // The official builds, by Node's `${process.platform}-${process.arch}`. The digests are the ones
 // GitHub lists for the release assets.
 export const PINNED_RELEASE = {
-  version: '0.47.1',
+  version: '0.48.0',
   assets: {
     'linux-x64': {
-      name: 'jj-v0.47.1-x86_64-unknown-linux-musl.tar.gz',
-      sha256: 'd4b657f622ee50929c8916466dfa3d6a6c17a0a32b50e7b2c793707ec9ebcad7',
+      name: 'jj-v0.48.0-x86_64-unknown-linux-musl.tar.gz',
+      sha256: '8b9f6a597d9c06a6e12cc4462438ce0b19c8bf493344423f8d66a099601ffd2e',
     },
     'linux-arm64': {
-      name: 'jj-v0.47.1-aarch64-unknown-linux-musl.tar.gz',
-      sha256: '0f300e1576de8dabe0a9dedf0b87ae44f8accea5cf54d9a342a51061c1fb1bcd',
+      name: 'jj-v0.48.0-aarch64-unknown-linux-musl.tar.gz',
+      sha256: '70e76772b37f5ef6bab8f896958b9bff9c9ace880b7219f7ca22a31887603dd9',
     },
     'darwin-x64': {
-      name: 'jj-v0.47.1-x86_64-apple-darwin.tar.gz',
-      sha256: 'ce7ac70c3b7cf90f2273b4fa62d24576727c5fd55c60dc3820221c05320c7589',
+      name: 'jj-v0.48.0-x86_64-apple-darwin.tar.gz',
+      sha256: '1e7073ad1a591eec68cbdbe00706fcb2f1078505c5f687af3cb3b66e8a8d32f7',
     },
     'darwin-arm64': {
-      name: 'jj-v0.47.1-aarch64-apple-darwin.tar.gz',
-      sha256: '50129b527f7cd6aef82aebd4bb2b670bb56766adc509ef3279c4327aa3592255',
+      name: 'jj-v0.48.0-aarch64-apple-darwin.tar.gz',
+      sha256: 'b07c08bb399066b4997322f368a2b55c0cac904e20027a2cd8ba0dbbcca65ede',
     },
     'win32-x64': {
-      name: 'jj-v0.47.1-x86_64-pc-windows-msvc.zip',
-      sha256: '72f9f80bc99d07a7f48d5f219cf5bab91f7e906e4b53f6c827948e646cd1152f',
+      name: 'jj-v0.48.0-x86_64-pc-windows-msvc.zip',
+      sha256: 'aa752a2ec0f9c71495b7f8a2aaf26c0f5569597a2dcd42b9172089e2da4ca6c5',
     },
     'win32-arm64': {
-      name: 'jj-v0.47.1-aarch64-pc-windows-msvc.zip',
-      sha256: '07f3cf6ed6db95f12be6c79c76aff948689375a9f201f521df4468d0a0c5de85',
+      name: 'jj-v0.48.0-aarch64-pc-windows-msvc.zip',
+      sha256: 'acfdedc29abb097c974c23e4cc964bf8d9a0467afdc2ffbe1bed88038c6a9bc4',
     },
   } as Record<string, ReleaseAsset>,
 }
