@@ -1,7 +1,10 @@
 <h1 align="center">Ukemi: Jujutsu (jj) GUI</h1>
 
 <p align="center">
-  <img src="resources/icon.png" width="96" alt="Ukemi logo">
+  <picture>
+    <source srcset="images/ukemi-logo.svg" type="image/svg+xml">
+    <img src="resources/icon.png" width="96" alt="Ukemi logo">
+  </picture>
 </p>
 
 <p align="center">
