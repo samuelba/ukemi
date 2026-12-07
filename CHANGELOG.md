@@ -5,8 +5,7 @@
 
 ### Bug Fixes
 
-* open images and binary files at a revision in VS Code ([68c8671](https://github.com/samuelba/ukemi/commit/68c8671b953d7ae1bd38860e32f107d4ec2ef955))
-* open images and binary files at a revision in VS Code ([73e5cf5](https://github.com/samuelba/ukemi/commit/73e5cf5d30240cc5023bc97bd1fbd3874dbe7c37)), closes [#179](https://github.com/samuelba/ukemi/issues/179)
+* open images and binary files at a revision in VS Code (@samuelba) ([73e5cf5](https://github.com/samuelba/ukemi/commit/73e5cf5d30240cc5023bc97bd1fbd3874dbe7c37)), closes [#179](https://github.com/samuelba/ukemi/issues/179)
 
 ## [0.21.0](https://github.com/samuelba/ukemi/compare/v0.20.0...v0.21.0) (2026-12-05)
 
