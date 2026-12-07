@@ -31,7 +31,7 @@ import {
   DIFF_SCHEME,
   INTERDIFF_SCHEME,
   InterdiffContentProvider,
-  RevisionContentProvider,
+  RevisionFileSystem,
 } from './vscode/diff'
 import { EvolutionView } from './vscode/evolutionView'
 import { vscodeForgeAccounts } from './vscode/forgeAccounts'
@@ -152,6 +152,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     }),
   )
   const conflictDecorator = new ConflictDecorator(registry)
+  const revisionFileSystem = new RevisionFileSystem(registry)
   const inlineBlame = new InlineBlame(registry, logger)
 
   context.subscriptions.push(
@@ -180,10 +181,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     vscode.window.registerWebviewViewProvider(GRAPH_VIEW_ID, graphView, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
-    vscode.workspace.registerTextDocumentContentProvider(
-      DIFF_SCHEME,
-      new RevisionContentProvider(registry),
-    ),
+    vscode.workspace.registerFileSystemProvider(DIFF_SCHEME, revisionFileSystem, {
+      isReadonly: true,
+    }),
+    revisionFileSystem,
     vscode.workspace.registerTextDocumentContentProvider(
       INTERDIFF_SCHEME,
       new InterdiffContentProvider(registry),

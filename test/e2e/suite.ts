@@ -4,8 +4,14 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import * as vscode from 'vscode'
 import type { UkemiApi } from '../../src/extension'
+import { revisionUri } from '../../src/vscode/diff'
 
 const TIMEOUT_MS = 15_000
+// A 1 × 1 PNG, whose bytes include NUL like any binary file.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+  'base64',
+)
 
 function jj(cwd: string, ...args: string[]): string {
   return execFileSync('jj', ['--color=never', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -109,5 +115,20 @@ export async function run(): Promise<void> {
       .split('\n')
       .filter((id) => id.length > 0)
     assert.equal(copies.length, 2)
+  })
+
+  await step('opens an image at a revision', async () => {
+    writeFileSync(join(root, 'image.png'), PNG)
+    jj(root, 'describe', '-m', 'image')
+    const uri = revisionUri(root, commitOf('@'), 'image.png')
+    assert.deepEqual(Buffer.from(await vscode.workspace.fs.readFile(uri)), PNG)
+    assert.equal((await vscode.workspace.fs.stat(uri)).size, PNG.length)
+    await vscode.commands.executeCommand('vscode.open', uri)
+    const input = await waitFor(
+      'the image preview',
+      () => vscode.window.tabGroups.activeTabGroup.activeTab?.input,
+    )
+    assert.ok(input instanceof vscode.TabInputCustom, 'the image opens in a custom editor')
+    assert.equal(input.viewType, 'imagePreview.previewEditor')
   })
 }

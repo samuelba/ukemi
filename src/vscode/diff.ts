@@ -11,7 +11,7 @@ import {
   fileAtRevision,
   fileDiffSides,
   interdiffText,
-  revisionText,
+  revisionBytes,
   versionDiffEntries,
   versionDiffTitle,
   type DiffEntry,
@@ -53,16 +53,75 @@ function parseQuery(uri: vscode.Uri): DiffQuery | null {
   }
 }
 
-export class RevisionContentProvider implements vscode.TextDocumentContentProvider {
+// The bytes, unlike a text provider, let VS Code open an image or a binary file at a revision.
+export class RevisionFileSystem implements vscode.FileSystemProvider {
+  private static readonly CACHE_SIZE = 16
+  // A revision's content never changes, and VS Code reads its size before its bytes.
+  private readonly cache = new Map<string, Promise<Uint8Array>>()
+  private readonly changed = new vscode.EventEmitter<vscode.FileChangeEvent[]>()
+  readonly onDidChangeFile = this.changed.event
+
   constructor(private readonly registry: RepoRegistry) {}
 
-  async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+  async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
+    const data = await this.bytes(uri)
+    return { type: vscode.FileType.File, ctime: 0, mtime: 0, size: data.byteLength }
+  }
+
+  readFile(uri: vscode.Uri): Promise<Uint8Array> {
+    return this.bytes(uri)
+  }
+
+  private bytes(uri: vscode.Uri): Promise<Uint8Array> {
     const query = parseQuery(uri)
     const model = query ? this.registry.modelFor(query.root) : null
     if (!query || !model) {
-      return ''
+      return Promise.reject(vscode.FileSystemError.FileNotFound(uri))
     }
-    return revisionText(model, query.commitId, query.path)
+    const key = `${query.root}\0${query.commitId}\0${query.path}`
+    const cached = this.cache.get(key)
+    if (cached) {
+      this.cache.delete(key)
+      this.cache.set(key, cached)
+      return cached
+    }
+    const loading = revisionBytes(model, query.commitId, query.path)
+    this.cache.set(key, loading)
+    for (const oldest of this.cache.keys()) {
+      if (this.cache.size <= RevisionFileSystem.CACHE_SIZE) {
+        break
+      }
+      this.cache.delete(oldest)
+    }
+    return loading
+  }
+
+  watch(): vscode.Disposable {
+    return new vscode.Disposable(() => undefined)
+  }
+
+  readDirectory(): never {
+    throw vscode.FileSystemError.NoPermissions()
+  }
+
+  createDirectory(): never {
+    throw vscode.FileSystemError.NoPermissions()
+  }
+
+  writeFile(): never {
+    throw vscode.FileSystemError.NoPermissions()
+  }
+
+  delete(): never {
+    throw vscode.FileSystemError.NoPermissions()
+  }
+
+  rename(): never {
+    throw vscode.FileSystemError.NoPermissions()
+  }
+
+  dispose(): void {
+    this.changed.dispose()
   }
 }
 
