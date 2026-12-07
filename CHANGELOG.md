@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.1](https://github.com/samuelba/ukemi/compare/v0.21.0...v0.21.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* open images and binary files at a revision in VS Code (@samuelba) ([73e5cf5](https://github.com/samuelba/ukemi/commit/73e5cf5d30240cc5023bc97bd1fbd3874dbe7c37)), closes [#179](https://github.com/samuelba/ukemi/issues/179)
+
 ## [0.21.0](https://github.com/samuelba/ukemi/compare/v0.20.0...v0.21.0) (2026-12-05)
 
 
