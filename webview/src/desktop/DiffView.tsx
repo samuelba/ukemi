@@ -297,10 +297,19 @@ function ImageSide({ label, src }: { label: string; src: string }) {
   )
 }
 
-// The two versions of an image next to each other. An added or removed image has one side.
-function ImageDiff({ left, right }: { left: string | null; right: string | null }) {
+// The two versions of an image, side by side or one above the other, as the layout toggle says.
+// An added or removed image has one side.
+function ImageDiff({
+  left,
+  right,
+  layout,
+}: {
+  left: string | null
+  right: string | null
+  layout: Layout
+}) {
   return (
-    <div className="diff-images">
+    <div className={`diff-images${layout === 'split' ? '' : ' is-stacked'}`}>
       {left && <ImageSide label={right ? 'Before' : 'Removed'} src={left} />}
       {right && <ImageSide label={left ? 'After' : 'Added'} src={right} />}
     </div>
@@ -406,7 +415,7 @@ function FileDiff({
       )}
       {isOpen &&
         (images ? (
-          <ImageDiff left={images.left} right={images.right} />
+          <ImageDiff left={images.left} right={images.right} layout={options.layout} />
         ) : isBinary ? (
           <p className="diff-placeholder">{file.right?.text || file.left?.text}</p>
         ) : !hunks || !shown ? (

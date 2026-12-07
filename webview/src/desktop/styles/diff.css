@@ -287,6 +287,14 @@
   padding: 14px 22px;
 }
 
+.diff-images.is-stacked {
+  flex-direction: column;
+}
+
+.diff-images.is-stacked .diff-image {
+  flex: none;
+}
+
 .diff-image {
   display: flex;
   flex: 1 1 200px;
