@@ -1,6 +1,6 @@
 import { posix } from 'node:path'
 import * as vscode from 'vscode'
-import { FILE_STATUS_LETTER } from '../../../shared/model'
+import { FILE_STATUS_LETTER, type ChangedFile, type FileStatus } from '../../../shared/model'
 import type { Handler } from '../../app/commands/context'
 import {
   isFolderViewed,
@@ -9,12 +9,43 @@ import {
   type ReviewFileNode,
   type ReviewFolderNode,
 } from '../../app/review/reviewFileTree'
+import { STATUS_COLOR } from '../scm'
 
 export const REVIEW_FILES_VIEW = 'ukemi.reviewFiles'
 const MODE_SETTING = 'reviewFilesView'
+// Its own scheme, so the status letters show in this view and nowhere else.
+const ITEM_SCHEME = 'ukemi-review-file'
+
+const STATUS_TITLE: Record<FileStatus, string> = {
+  added: 'Added',
+  modified: 'Modified',
+  removed: 'Deleted',
+  renamed: 'Renamed',
+  copied: 'Copied',
+}
+
+function isFileStatus(value: string): value is FileStatus {
+  return value in FILE_STATUS_LETTER
+}
+
+function itemUri(path: string, file?: ChangedFile): vscode.Uri {
+  return vscode.Uri.from({ scheme: ITEM_SCHEME, path: `/${path}`, query: file?.status ?? '' })
+}
+
+const statusDecorations: vscode.FileDecorationProvider = {
+  provideFileDecoration(uri) {
+    if (uri.scheme !== ITEM_SCHEME || !isFileStatus(uri.query)) {
+      return undefined
+    }
+    return new vscode.FileDecoration(
+      FILE_STATUS_LETTER[uri.query],
+      STATUS_TITLE[uri.query],
+      new vscode.ThemeColor(STATUS_COLOR[uri.query]),
+    )
+  },
+}
 
 export interface ReviewFiles {
-  root: string
   entries: ReviewFileEntry[]
 }
 
@@ -64,7 +95,6 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
   readonly onDidChangeTreeData = this.change.event
   private readonly tree: vscode.TreeView<ReviewFileNode>
   private readonly disposables: vscode.Disposable[]
-  private root = ''
   private asTree = isTreeMode()
 
   constructor(private readonly source: ReviewFilesSource) {
@@ -75,6 +105,7 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     this.disposables = [
       this.tree,
       this.change,
+      vscode.window.registerFileDecorationProvider(statusDecorations),
       source.onDidChangeFiles(() => this.refresh()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration(`ukemi.${MODE_SETTING}`)) {
@@ -118,9 +149,7 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     if (node) {
       return node.kind === 'folder' ? node.children : []
     }
-    const files = this.source.reviewFiles()
-    this.root = files?.root ?? this.root
-    return reviewFileNodes(files?.entries ?? [], this.asTree)
+    return reviewFileNodes(this.source.reviewFiles()?.entries ?? [], this.asTree)
   }
 
   getTreeItem(node: ReviewFileNode): vscode.TreeItem {
@@ -131,7 +160,7 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     const item = new vscode.TreeItem(folder.name, vscode.TreeItemCollapsibleState.Expanded)
     const viewed = folder.entries.filter((entry) => entry.state === 'viewed').length
     item.id = `folder:${folder.path}`
-    item.resourceUri = vscode.Uri.joinPath(vscode.Uri.file(this.root), folder.path)
+    item.resourceUri = itemUri(folder.path)
     item.iconPath = vscode.ThemeIcon.Folder
     item.description = `${viewed}/${folder.entries.length}`
     item.checkboxState = checkbox(
@@ -147,8 +176,8 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     const item = new vscode.TreeItem(posix.basename(file.path))
     item.id = `file:${file.path}`
     item.description = fileDescription(entry, this.asTree)
-    item.resourceUri = vscode.Uri.joinPath(vscode.Uri.file(this.root), file.path)
-    item.tooltip = `${FILE_STATUS_LETTER[file.status]} ${file.path}`
+    item.resourceUri = itemUri(file.path, file)
+    item.tooltip = `${STATUS_TITLE[file.status]}: ${file.path}`
     item.checkboxState = checkbox(
       state === 'viewed',
       state === 'viewed' ? 'Viewed: left out of Show Changes' : 'Mark as viewed',

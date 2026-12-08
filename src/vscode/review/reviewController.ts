@@ -316,7 +316,6 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource {
       return null
     }
     return {
-      root: session.model.root,
       entries: session.review.files.map((file) => ({
         file,
         state: session.viewStates.get(file.path) ?? 'unviewed',
