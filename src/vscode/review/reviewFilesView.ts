@@ -2,6 +2,7 @@ import { posix } from 'node:path'
 import * as vscode from 'vscode'
 import { FILE_STATUS_LETTER, type FileStatus } from '../../../shared/model'
 import type { Handler } from '../../app/commands/context'
+import type { Settings } from '../../app/settings'
 import {
   reviewFileNodes,
   type ReviewFileEntry,
@@ -86,12 +87,6 @@ function isTreeMode(): boolean {
   return vscode.workspace.getConfiguration('ukemi').get<string>(MODE_SETTING, 'tree') === 'tree'
 }
 
-function setMode(mode: 'list' | 'tree'): Thenable<void> {
-  return vscode.workspace
-    .getConfiguration('ukemi')
-    .update(MODE_SETTING, mode, vscode.ConfigurationTarget.Global)
-}
-
 function fileDescription(entry: ReviewFileEntry, asTree: boolean): string {
   const folder = posix.dirname(entry.file.path)
   const parts = [
@@ -118,7 +113,10 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
   private readonly disposables: vscode.Disposable[]
   private asTree = isTreeMode()
 
-  constructor(private readonly source: ReviewFilesSource) {
+  constructor(
+    private readonly source: ReviewFilesSource,
+    private readonly settings: Settings,
+  ) {
     this.tree = vscode.window.createTreeView(REVIEW_FILES_VIEW, {
       treeDataProvider: this,
       manageCheckboxStateManually: true,
@@ -154,8 +152,8 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
 
   commands(): Record<string, Handler> {
     return {
-      'ukemi.review.viewAsTree': () => setMode('tree'),
-      'ukemi.review.viewAsList': () => setMode('list'),
+      'ukemi.review.viewAsTree': () => this.settings.update(MODE_SETTING, 'tree'),
+      'ukemi.review.viewAsList': () => this.settings.update(MODE_SETTING, 'list'),
     }
   }
 

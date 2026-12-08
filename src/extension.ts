@@ -157,7 +157,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     }),
   )
   const reviewController = new ReviewController(() => env, context.workspaceState)
-  const reviewFilesView = new ReviewFilesView(reviewController)
+  const reviewFilesView = new ReviewFilesView(reviewController, settings)
   const requestsView = new RequestsView(() => env, reviewController)
   const conflictDecorator = new ConflictDecorator(registry)
   const revisionFileSystem = new RevisionFileSystem(registry)
