@@ -8,8 +8,6 @@ import type {
   RequestOverview,
 } from './types'
 
-export const MAX_OPEN_MERGE_REQUESTS = 100
-
 export const checkoutMergeRequestSchema = z.object({
   iid: z.number(),
   title: z.string(),

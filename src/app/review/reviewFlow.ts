@@ -25,26 +25,41 @@ export interface FetchedReview {
   movedWorkingCopy: boolean
 }
 
+export interface RequestBranches {
+  headRemote: string
+  headBranch: string
+  baseRemote: string
+  baseBranch: string
+}
+
+// Fetches a request's head and base branches, and returns the head's commit.
+export async function fetchRequestHead(
+  repo: RepoModel['repo'],
+  branches: RequestBranches,
+): Promise<string> {
+  const { headRemote, headBranch, baseRemote, baseBranch } = branches
+  if (headRemote === baseRemote) {
+    await repo.fetch({ remote: headRemote, branches: [headBranch, baseBranch] })
+  } else {
+    await repo.fetch({ remote: headRemote, branches: [headBranch] })
+    await repo.fetch({ remote: baseRemote, branches: [baseBranch] })
+  }
+  const [headSha] = await repo.commitIds(`present(${bookmarkRevision(headBranch, headRemote)})`)
+  if (!headSha) {
+    throw new Error(
+      `the branch ${headBranch} is not on remote ${headRemote}; the request may be merged or closed and its branch deleted`,
+    )
+  }
+  return headSha
+}
+
 // Fetches the request again. A review change without edits follows the head; one with edits stays.
 export async function fetchReviewHead(
   model: RepoModel,
   target: ReviewTarget,
 ): Promise<FetchedReview> {
   const repo = model.repo
-  if (target.headRemote === target.baseRemote) {
-    await repo.fetch({
-      remote: target.headRemote,
-      branches: [target.headBranch, target.baseBranch],
-    })
-  } else {
-    await repo.fetch({ remote: target.headRemote, branches: [target.headBranch] })
-    await repo.fetch({ remote: target.baseRemote, branches: [target.baseBranch] })
-  }
-  const revision = bookmarkRevision(target.headBranch, target.headRemote)
-  const [headSha] = await repo.commitIds(`present(${revision})`)
-  if (!headSha) {
-    throw new Error(`the branch ${target.headBranch} is no longer on remote ${target.headRemote}`)
-  }
+  const headSha = await fetchRequestHead(repo, target)
   await repo.snapshot()
   const [current] = await repo.log('@', 1)
   const isUntouched =

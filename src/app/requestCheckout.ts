@@ -1,17 +1,16 @@
 import type { Remote } from '../../shared/model'
 import type { ForgeTarget } from '../forge/detect'
+import { LISTED_REQUESTS } from '../forge/requestLimit'
 import { isSshRemoteUrl, parseRemoteUrl, type RemoteLocation } from '../forge/remoteUrl'
 import type { ForgeClient, HeadRepository, OpenRequest, RequestHead } from '../forge/types'
-import { bookmarkRevision } from '../jj/revsets'
 import type { RepoModel } from '../repo/repoModel'
 import { readRequestRemotes, recordRemoteRequest } from '../repo/requestRemotes'
 import { errorMessage } from '../util/logger'
 import type { CommandEnv } from './commands/context'
 import { showForgeMissing } from './forgeMissing'
+import { fetchRequestHead } from './review/reviewFlow'
 import { previousChange, type PreviousChange, type ReviewTarget } from './review/reviewSession'
 import { confirm, type PickItem } from './ui'
-
-const OPEN_REQUEST_LIMIT = 50
 
 interface CheckoutRemote {
   name: string
@@ -138,7 +137,7 @@ async function pickRequest(
   let requests: OpenRequest[]
   try {
     requests = await env.ui.progress('Loading open requests', async () =>
-      client.listOpenRequests ? client.listOpenRequests(OPEN_REQUEST_LIMIT) : [],
+      client.listOpenRequests ? client.listOpenRequests(LISTED_REQUESTS) : [],
     )
   } catch (error: unknown) {
     void env.ui.error(`Ukemi: could not load the open requests: ${errorMessage(error)}`)
@@ -209,15 +208,6 @@ async function chooseRemote(
   return agreed ? { name, url, add: true, isRecorded: false } : undefined
 }
 
-async function fetchedHead(model: RepoModel, head: RequestHead, remote: string): Promise<string> {
-  const revision = bookmarkRevision(head.headBranch, remote)
-  const [commitId] = await model.repo.commitIds(`present(${revision})`)
-  if (!commitId) {
-    throw new Error(`the branch ${head.headBranch} is not on remote ${remote}`)
-  }
-  return commitId
-}
-
 async function applyCheckout(
   model: RepoModel,
   target: ForgeTarget,
@@ -236,13 +226,12 @@ async function applyCheckout(
   if (remote.add) {
     await model.repo.addRemote(remote.name, remote.url)
   }
-  if (remote.name === target.remote) {
-    await model.repo.fetch({ remote: remote.name, branches: [head.headBranch, head.baseBranch] })
-  } else {
-    await model.repo.fetch({ remote: remote.name, branches: [head.headBranch] })
-    await model.repo.fetch({ remote: target.remote, branches: [head.baseBranch] })
-  }
-  const commitId = await fetchedHead(model, head, remote.name)
+  const commitId = await fetchRequestHead(model.repo, {
+    headRemote: remote.name,
+    headBranch: head.headBranch,
+    baseRemote: target.remote,
+    baseBranch: head.baseBranch,
+  })
   if (!moveWorkingCopy) {
     return { commitId, previous: null, reviewChangeId: null }
   }

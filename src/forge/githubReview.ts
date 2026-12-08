@@ -1,6 +1,6 @@
 import { z } from 'zod'
+import { foundPull } from './githubCheckout'
 import {
-  ForgeError,
   REACTIONS,
   type FileViewState,
   type NewReviewThread,
@@ -147,10 +147,7 @@ function reviewThread(thread: z.infer<typeof threadSchema>): ReviewThread {
 }
 
 export function parseThreadsPage(body: unknown, number: number): ThreadsPage {
-  const pull = threadsPageSchema.parse(body).data.repository.pullRequest
-  if (!pull) {
-    throw new ForgeError(`GitHub has no pull request #${number}`, 404)
-  }
+  const pull = foundPull(threadsPageSchema.parse(body).data.repository.pullRequest, number)
   const { pageInfo, nodes } = pull.reviewThreads
   return {
     headSha: pull.headRefOid ?? null,
@@ -268,12 +265,12 @@ export class GithubPendingReview implements PendingReviewApi {
   ) {}
 
   private async pending(): Promise<{ pullRequestId: string; reviewId: string | null }> {
-    const pull = pendingReviewSchema.parse(
-      await this.graphql(PENDING_REVIEW_QUERY, { number: this.number }, true),
-    ).data.repository.pullRequest
-    if (!pull) {
-      throw new ForgeError(`GitHub has no pull request #${this.number}`, 404)
-    }
+    const pull = foundPull(
+      pendingReviewSchema.parse(
+        await this.graphql(PENDING_REVIEW_QUERY, { number: this.number }, true),
+      ).data.repository.pullRequest,
+      this.number,
+    )
     return { pullRequestId: pull.id, reviewId: pull.reviews.nodes[0]?.id ?? null }
   }
 
@@ -411,10 +408,7 @@ export function parseViewedPage(
   body: unknown,
   number: number,
 ): { states: Array<[string, FileViewState]>; next: string | null } {
-  const pull = viewedPageSchema.parse(body).data.repository.pullRequest
-  if (!pull) {
-    throw new ForgeError(`GitHub has no pull request #${number}`, 404)
-  }
+  const pull = foundPull(viewedPageSchema.parse(body).data.repository.pullRequest, number)
   const files = pull.files
   return {
     states: (files?.nodes ?? []).map((file) => [
@@ -426,9 +420,6 @@ export function parseViewedPage(
 }
 
 export function parsePullId(body: unknown, number: number): string {
-  const pull = pullIdSchema.parse(body).data.repository.pullRequest
-  if (!pull) {
-    throw new ForgeError(`GitHub has no pull request #${number}`, 404)
-  }
+  const pull = foundPull(pullIdSchema.parse(body).data.repository.pullRequest, number)
   return pull.id
 }

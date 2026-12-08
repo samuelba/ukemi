@@ -8,8 +8,6 @@ import {
   type RequestOverview,
 } from './types'
 
-export const MAX_OPEN_REQUESTS = 100
-
 const CHECKOUT_FIELDS = `fragment CheckoutFields on PullRequest {
   number title url isDraft headRefName baseRefName headRefOid isCrossRepository
   author { login }
@@ -100,11 +98,15 @@ export function parseOpenPulls(body: unknown): OpenRequest[] {
   return openPullsSchema.parse(body).data.repository.pullRequests.nodes.map(openRequest)
 }
 
-export function parsePullHead(body: unknown, number: number): RequestHead {
-  const pull = pullHeadSchema.parse(body).data.repository.pullRequest
+export function foundPull<T>(pull: T | null, number: number): T {
   if (!pull) {
     throw new ForgeError(`GitHub has no pull request #${number}`, 404)
   }
+  return pull
+}
+
+export function parsePullHead(body: unknown, number: number): RequestHead {
+  const pull = foundPull(pullHeadSchema.parse(body).data.repository.pullRequest, number)
   const repo = pull.headRepository
   return {
     ...openRequest(pull),
@@ -204,10 +206,7 @@ const pullOverviewSchema = z.object({
 })
 
 export function parsePullOverview(body: unknown, number: number): RequestOverview {
-  const pull = pullOverviewSchema.parse(body).data.repository.pullRequest
-  if (!pull) {
-    throw new ForgeError(`GitHub has no pull request #${number}`, 404)
-  }
+  const pull = foundPull(pullOverviewSchema.parse(body).data.repository.pullRequest, number)
   const requested = pull.reviewRequests.nodes.flatMap(({ requestedReviewer: reviewer }) => {
     const name = reviewer?.login ?? reviewer?.name
     return name ? [name] : []

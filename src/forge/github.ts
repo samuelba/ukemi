@@ -10,6 +10,7 @@ import type {
 } from '../../shared/protocol'
 import { githubApiHost } from './hostName'
 import {
+  clampPageSize,
   clampRequestLimit,
   DEFAULT_REQUEST_LIMIT,
   GITHUB_BRANCHES_PER_QUERY,
@@ -48,7 +49,6 @@ import {
   VIEWED_FILES_QUERY,
 } from './githubReview'
 import {
-  MAX_OPEN_REQUESTS,
   MY_PULLS_QUERY,
   myPullsSearch,
   OPEN_PULLS_QUERY,
@@ -483,12 +483,12 @@ export class GithubClient implements ForgeClient {
   }
 
   async listOpenRequests(limit: number): Promise<OpenRequest[]> {
-    const count = Math.max(1, Math.min(limit, MAX_OPEN_REQUESTS))
+    const count = clampPageSize(limit)
     return parseOpenPulls(await this.graphql(OPEN_PULLS_QUERY, { count }))
   }
 
   async listMyRequests(list: RequestList, limit: number): Promise<OpenRequest[]> {
-    const count = Math.max(1, Math.min(limit, MAX_OPEN_REQUESTS))
+    const count = clampPageSize(limit)
     const query = myPullsSearch(`${this.owner}/${this.name}`, list)
     return parseMyPulls(await this.graphql(MY_PULLS_QUERY, { query, count }, false))
   }

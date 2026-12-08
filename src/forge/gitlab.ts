@@ -4,8 +4,10 @@ import type { CiCheck, CiState, CommitCi, RequestBadge, RequestState } from '../
 import { isSafeHttpsHost } from './hostName'
 import { mapLimited } from '../util/mapLimited'
 import {
+  clampPageSize,
   clampRequestLimit,
   DEFAULT_REQUEST_LIMIT,
+  MAX_PAGE_SIZE,
   GITLAB_CONCURRENCY,
   REQUESTS_PER_BRANCH,
 } from './requestLimit'
@@ -41,7 +43,6 @@ import {
 import {
   checkoutMergeRequestSchema,
   headRepository,
-  MAX_OPEN_MERGE_REQUESTS,
   mergeRequestHead,
   mergeRequestLifecycle,
   mergeRequestOverview,
@@ -490,7 +491,7 @@ export class GitlabClient implements ForgeClient {
   }
 
   async listOpenRequests(limit: number): Promise<OpenRequest[]> {
-    const count = Math.max(1, Math.min(limit, MAX_OPEN_MERGE_REQUESTS))
+    const count = clampPageSize(limit)
     const body = await this.call(
       this.projectUrl(
         `/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page=${count}`,
@@ -500,7 +501,7 @@ export class GitlabClient implements ForgeClient {
   }
 
   async listMyRequests(list: RequestList, limit: number): Promise<OpenRequest[]> {
-    const count = Math.max(1, Math.min(limit, MAX_OPEN_MERGE_REQUESTS))
+    const count = clampPageSize(limit)
     const userId = await this.currentUserId()
     const body = await this.call(this.projectUrl(myMergeRequestsQuery(list, userId, count)))
     return z.array(checkoutMergeRequestSchema).parse(body).map(openMergeRequest)
@@ -535,11 +536,11 @@ export class GitlabClient implements ForgeClient {
   async requestStates(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>> {
     const wanted = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number))
     const states = new Map<number, RequestLifecycle>()
-    for (let start = 0; start < wanted.length; start += MAX_OPEN_MERGE_REQUESTS) {
-      const page = wanted.slice(start, start + MAX_OPEN_MERGE_REQUESTS)
+    for (let start = 0; start < wanted.length; start += MAX_PAGE_SIZE) {
+      const page = wanted.slice(start, start + MAX_PAGE_SIZE)
       const iids = page.map((number) => `iids[]=${number}`).join('&')
       const body = await this.call(
-        this.projectUrl(`/merge_requests?${iids}&per_page=${MAX_OPEN_MERGE_REQUESTS}`),
+        this.projectUrl(`/merge_requests?${iids}&per_page=${MAX_PAGE_SIZE}`),
       )
       for (const mr of z.array(checkoutMergeRequestSchema).parse(body)) {
         states.set(mr.iid, mergeRequestLifecycle(mr.state))
