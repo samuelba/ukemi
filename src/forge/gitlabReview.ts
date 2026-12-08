@@ -164,6 +164,21 @@ const draftNoteSchema = z.object({
 
 export const draftNotesSchema = z.array(draftNoteSchema)
 
+// Reads pages until one comes back short; `isTruncated` when the last allowed page was full.
+export async function readPages<T>(
+  page: (number: number) => Promise<readonly T[]>,
+): Promise<{ items: T[]; isTruncated: boolean }> {
+  const items: T[] = []
+  for (let number = 1; number <= MAX_DISCUSSION_PAGES; number++) {
+    const listed = await page(number)
+    items.push(...listed)
+    if (listed.length < DISCUSSIONS_PER_PAGE) {
+      return { items, isTruncated: false }
+    }
+  }
+  return { items, isTruncated: true }
+}
+
 type DraftNote = z.infer<typeof draftNoteSchema>
 
 export const DRAFT_THREAD_PREFIX = 'draft-'
@@ -245,7 +260,8 @@ export function gitlabPosition(
   thread: NewReviewThread,
   refs: { base_sha: string; head_sha: string; start_sha: string },
 ): Record<string, unknown> {
-  const isMultiLine = thread.start !== thread.end
+  const isMultiLine =
+    thread.start.oldIndex !== thread.end.oldIndex || thread.start.newIndex !== thread.end.newIndex
   return {
     position_type: 'text',
     base_sha: refs.base_sha,
@@ -332,9 +348,16 @@ export class GitlabPendingReview implements PendingReviewApi {
     }
   }
 
+  // Reads the first page again after each round, as the deleted drafts leave it.
   async discard(): Promise<void> {
-    for (const draft of await this.drafts()) {
-      await this.deleteDraft(String(draft.id))
+    for (let round = 0; round < MAX_DISCUSSION_PAGES; round++) {
+      const drafts = await this.drafts()
+      for (const draft of drafts) {
+        await this.deleteDraft(String(draft.id))
+      }
+      if (drafts.length < DISCUSSIONS_PER_PAGE) {
+        return
+      }
     }
   }
 

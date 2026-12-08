@@ -4,6 +4,7 @@ import { MAX_THREAD_PAGES, parseThreadsPage } from '../../src/forge/githubReview
 import { GitlabClient } from '../../src/forge/gitlab'
 import {
   DISCUSSIONS_PER_PAGE,
+  gitlabPosition,
   reactionsOfAwards,
   reviewThreadsOf,
 } from '../../src/forge/gitlabReview'
@@ -461,5 +462,23 @@ describe('GitLab review threads', () => {
     expect(threads).toHaveLength(DISCUSSIONS_PER_PAGE + 1)
     expect(threads.every((thread) => thread.isOutdated)).toBe(true)
     expect(urls.filter((url) => url.includes('/discussions'))).toHaveLength(2)
+  })
+})
+
+describe('gitlabPosition', () => {
+  const refs = { base_sha: 'b', head_sha: 'h', start_sha: 's' }
+  const point = (newLine: number) => ({ oldLine: null, newLine, oldIndex: 3, newIndex: newLine })
+
+  test('sends a line range only for threads over several lines', () => {
+    const thread = { path: 'a.ts', oldPath: 'a.ts', side: 'right' as const, body: 'x' }
+    const single = gitlabPosition({ ...thread, start: point(5), end: point(5) }, refs)
+    const multi = gitlabPosition({ ...thread, start: point(5), end: point(7) }, refs)
+
+    expect(single).not.toHaveProperty('line_range')
+    expect(single).toMatchObject({ new_line: 5 })
+    expect(multi).toMatchObject({
+      new_line: 7,
+      line_range: { start: { new_line: 5 }, end: { new_line: 7 } },
+    })
   })
 })

@@ -33,8 +33,8 @@ import {
   discussionsSchema,
   draftNotesSchema,
   GitlabPendingReview,
-  MAX_DISCUSSION_PAGES,
   reactionsOfAwards,
+  readPages,
   reviewThreadsOf,
   withDrafts,
 } from './gitlabReview'
@@ -552,21 +552,15 @@ export class GitlabClient implements ForgeClient {
     const mr = checkoutMergeRequestSchema.parse(
       await this.call(this.projectUrl(`/merge_requests/${number}`)),
     )
-    const discussions: z.infer<typeof discussionsSchema> = []
-    let isTruncated = true
-    for (let page = 1; page <= MAX_DISCUSSION_PAGES; page++) {
-      const body = await this.call(
-        this.projectUrl(
-          `/merge_requests/${number}/discussions?per_page=${DISCUSSIONS_PER_PAGE}&page=${page}`,
+    const { items: discussions, isTruncated } = await readPages(async (page) =>
+      discussionsSchema.parse(
+        await this.call(
+          this.projectUrl(
+            `/merge_requests/${number}/discussions?per_page=${DISCUSSIONS_PER_PAGE}&page=${page}`,
+          ),
         ),
-      )
-      const listed = discussionsSchema.parse(body)
-      discussions.push(...listed)
-      if (listed.length < DISCUSSIONS_PER_PAGE) {
-        isTruncated = false
-        break
-      }
-    }
+      ),
+    )
     const drafts = await this.draftNotes(number)
     const headSha = mr.sha ?? ''
     const threads = reviewThreadsOf(discussions, headSha, mr.web_url)
@@ -609,11 +603,16 @@ export class GitlabClient implements ForgeClient {
   // An instance without draft notes answers 404.
   private async draftNotes(number: number): Promise<z.infer<typeof draftNotesSchema>> {
     try {
-      return draftNotesSchema.parse(
-        await this.call(
-          this.projectUrl(`/merge_requests/${number}/draft_notes?per_page=${DISCUSSIONS_PER_PAGE}`),
+      const { items } = await readPages(async (page) =>
+        draftNotesSchema.parse(
+          await this.call(
+            this.projectUrl(
+              `/merge_requests/${number}/draft_notes?per_page=${DISCUSSIONS_PER_PAGE}&page=${page}`,
+            ),
+          ),
         ),
       )
+      return items
     } catch (error: unknown) {
       if (error instanceof ForgeError && error.status === 404) {
         return []

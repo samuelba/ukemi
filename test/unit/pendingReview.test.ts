@@ -345,6 +345,26 @@ describe('GitLab pending review', () => {
       'DELETE /draft_notes/2',
     ])
   })
+
+  test('discards drafts past the first page', async () => {
+    const calls: Call[] = []
+    let left = 150
+    const respond = (call: Call) => {
+      if (call.method === 'GET' && call.url.includes('/draft_notes')) {
+        return Array.from({ length: Math.min(left, 100) }, (_, index) => ({ id: index, note: 'x' }))
+      }
+      if (call.method === 'DELETE') {
+        left -= 1
+      }
+      return {}
+    }
+
+    await new GitlabClient('gitlab.com', 'g/r', 't', recording(respond, calls))
+      .pendingReview(3)
+      .discard()
+
+    expect(calls.filter((call) => call.method === 'DELETE')).toHaveLength(150)
+  })
 })
 
 describe('GitLab drafts in threads', () => {
