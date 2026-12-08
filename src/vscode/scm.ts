@@ -14,6 +14,14 @@ export const STATUS_COLOR: Record<ChangedFile['status'], string> = {
   copied: 'gitDecoration.addedResourceForeground',
 }
 
+export const STATUS_TITLE: Record<ChangedFile['status'], string> = {
+  added: 'Added',
+  modified: 'Modified',
+  removed: 'Deleted',
+  renamed: 'Renamed',
+  copied: 'Copied',
+}
+
 export interface ScmResource extends vscode.SourceControlResourceState {
   root: string
   path: string
