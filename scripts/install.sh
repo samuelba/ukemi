@@ -351,7 +351,7 @@ unpack() { # ARCHIVE
 }
 
 install_linux() {
-    if [ -e /usr/bin/ukemi ] || [ -e /opt/Ukemi ]; then
+    if [ -e /usr/bin/ukemi ] || [ -e /opt/Ukemi/ukemi ]; then
         die "Ukemi is installed as a system package (/usr/bin/ukemi). Update it with your package manager, or remove the package before using this script."
     fi
     case "$(uname -m)" in
