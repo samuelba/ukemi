@@ -3,7 +3,10 @@ import * as vscode from 'vscode'
 import { discardFiles, fileTarget } from '../../app/commands/fileCommands'
 import type { CommandEnv, Handler } from '../../app/commands/context'
 import { parseContext } from '../../app/commands/context'
+import { applyLineChanges, isLineChange } from '../../repo/lineChanges'
 import type { RepoModel } from '../../repo/repoModel'
+import { modelForFile } from '../conflictLens'
+import { workingCopyOriginal } from '../scm'
 
 const CHAT_ATTACH_COMMANDS = [
   'composer.addfilestocomposer',
@@ -136,6 +139,47 @@ function scmSelection(args: readonly unknown[]): Map<string, string[]> {
   return selection
 }
 
+// Reverts one change of the quick diff, as the Git extension's Revert Change does: the file
+// becomes the parent's text with every other change applied, and is saved.
+async function revertChange(env: CommandEnv, args: readonly unknown[]): Promise<void> {
+  const [uri, changes, index] = args
+  if (
+    !(uri instanceof vscode.Uri) ||
+    !Array.isArray(changes) ||
+    !changes.every(isLineChange) ||
+    typeof index !== 'number' ||
+    !changes[index]
+  ) {
+    return
+  }
+  const model = modelForFile(env.registry, uri.fsPath)
+  const originalUri = model ? workingCopyOriginal(model, uri) : undefined
+  if (!originalUri) {
+    return
+  }
+  const [document, original] = await Promise.all([
+    vscode.workspace.openTextDocument(uri),
+    vscode.workspace.openTextDocument(originalUri),
+  ])
+  const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'
+  const kept = changes.filter((_, i) => i !== index)
+  const text = applyLineChanges(original.getText(), document.getText(), kept, eol)
+  const edit = new vscode.WorkspaceEdit()
+  const end = document.lineAt(document.lineCount - 1).range.end
+  edit.replace(uri, new vscode.Range(new vscode.Position(0, 0), end), text)
+  if (!(await vscode.workspace.applyEdit(edit))) {
+    return
+  }
+  await document.save()
+  const editor = vscode.window.visibleTextEditors.find(
+    (candidate) => candidate.document.uri.toString() === uri.toString(),
+  )
+  if (editor) {
+    const line = Math.max(0, changes[index].modifiedStartLineNumber - 1)
+    editor.selections = [new vscode.Selection(line, 0, line, 0)]
+  }
+}
+
 export function editorFileCommands(env: CommandEnv): Record<string, Handler> {
   return {
     'ukemi.file.addToChat': (...args: unknown[]) => addToChat(env, ...args),
@@ -145,6 +189,8 @@ export function editorFileCommands(env: CommandEnv): Record<string, Handler> {
         await vscode.commands.executeCommand('ukemi.file.openDiff', ctx)
       }
     },
+    // VS Code passes the file, the quick diff's changes and the index of the one to revert.
+    'ukemi.scm.revertChange': (...args: unknown[]) => revertChange(env, args),
     // VS Code passes every selected file.
     'ukemi.scm.discard': async (...args: unknown[]) => {
       for (const [root, paths] of scmSelection(args)) {

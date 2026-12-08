@@ -35,6 +35,7 @@ const EDITOR_ONLY = new Set([
   'showEditorTitleDiff',
   'followActiveEditor',
   'inlineBlame',
+  'fileDecorations',
 ])
 
 const GROUPS: ReadonlyArray<readonly [string, (key: string) => boolean]> = [

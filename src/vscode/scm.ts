@@ -6,7 +6,7 @@ import { readConfig } from './config'
 import { revisionUri } from './diff'
 import type { RepoRegistry } from '../app/registry'
 
-const STATUS_COLOR: Record<ChangedFile['status'], string> = {
+export const STATUS_COLOR: Record<ChangedFile['status'], string> = {
   added: 'gitDecoration.addedResourceForeground',
   modified: 'gitDecoration.modifiedResourceForeground',
   removed: 'gitDecoration.deletedResourceForeground',
@@ -19,9 +19,13 @@ export interface ScmResource extends vscode.SourceControlResourceState {
   path: string
 }
 
-function isGitExtensionActive(): boolean {
+// Pass the repository root: in a multi-root workspace, folder settings apply only to a resource.
+export function isGitExtensionActive(root: string): boolean {
   const git = vscode.extensions.getExtension('vscode.git')
-  return git !== undefined && vscode.workspace.getConfiguration('git').get<boolean>('enabled', true)
+  return (
+    git !== undefined &&
+    vscode.workspace.getConfiguration('git', vscode.Uri.file(root)).get<boolean>('enabled', true)
+  )
 }
 
 export function shouldShowScm(model: RepoModel): boolean {
@@ -29,7 +33,21 @@ export function shouldShowScm(model: RepoModel): boolean {
   if (mode !== 'auto') {
     return mode === 'always'
   }
-  return !model.repo.isColocated || !isGitExtensionActive()
+  return !model.repo.isColocated || !isGitExtensionActive(model.root)
+}
+
+// The file as the working copy's first parent has it: what the quick diff compares against.
+export function workingCopyOriginal(model: RepoModel, uri: vscode.Uri): vscode.Uri | undefined {
+  if (uri.scheme !== 'file' || !uri.fsPath.startsWith(model.root + sep)) {
+    return undefined
+  }
+  const workingCopy = model.graph?.commits.find((c) => c.isWorkingCopy)
+  const parent = workingCopy?.parents[0]
+  if (!parent) {
+    return undefined
+  }
+  const path = relative(model.root, uri.fsPath).split(sep).join('/')
+  return revisionUri(model.root, parent, path)
 }
 
 class RepoSourceControl implements vscode.Disposable {
@@ -48,24 +66,11 @@ class RepoSourceControl implements vscode.Disposable {
     )
     this.sourceControl.inputBox.visible = false
     this.sourceControl.quickDiffProvider = {
-      provideOriginalResource: (uri) => this.originalResource(uri),
+      provideOriginalResource: (uri) => workingCopyOriginal(model, uri),
     }
     this.group = this.sourceControl.createResourceGroup('changes', 'Working Copy (@)')
     this.unsubscribe = model.onDidChange(() => this.update())
     this.update()
-  }
-
-  private originalResource(uri: vscode.Uri): vscode.Uri | undefined {
-    if (uri.scheme !== 'file' || !uri.fsPath.startsWith(this.model.root + sep)) {
-      return undefined
-    }
-    const workingCopy = this.model.graph?.commits.find((c) => c.isWorkingCopy)
-    const parent = workingCopy?.parents[0]
-    if (!parent) {
-      return undefined
-    }
-    const path = relative(this.model.root, uri.fsPath).split(sep).join('/')
-    return revisionUri(this.model.root, parent, path)
   }
 
   private update(): void {
@@ -106,7 +111,10 @@ export class ScmController implements vscode.Disposable {
   constructor(private readonly registry: RepoRegistry) {
     this.subscription = registry.onDidChange(() => this.sync())
     this.configSubscription = vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('ukemi.showSourceControl')) {
+      if (
+        e.affectsConfiguration('ukemi.showSourceControl') ||
+        e.affectsConfiguration('git.enabled')
+      ) {
         this.sync()
       }
     })

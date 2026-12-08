@@ -40,6 +40,7 @@ import { upgradeManagedJj } from './app/jjSetup'
 import { installJj, locateJj, offerInstall, updateTerminalPath } from './vscode/jjSetup'
 import { createOutputLogger } from './vscode/outputLogger'
 import { ScmController } from './vscode/scm'
+import { ExplorerDecorations } from './vscode/fileDecorations'
 import { LOG_CHANNEL_NAME, showLog } from './vscode/showLog'
 import { RepoStatusBar } from './vscode/statusBar'
 import { vscodeHost } from './vscode/vscodeHost'
@@ -168,6 +169,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     { dispose: unfollow },
     forge,
     new ScmController(registry),
+    new ExplorerDecorations(registry),
     new RepoStatusBar(registry),
     registerConflictLenses(registry),
     conflictDecorator,

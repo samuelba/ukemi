@@ -16,6 +16,7 @@ describe('settingFields', () => {
       'showSourceControl',
       'followActiveEditor',
       'addJjToTerminalPath',
+      'fileDecorations',
     ]) {
       expect(field(key), key).toBeUndefined()
     }
