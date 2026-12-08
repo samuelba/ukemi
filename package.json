@@ -2921,7 +2921,7 @@
           "default": "tree",
           "enumDescriptions": [
             "One row per file.",
-            "Files grouped by folder, each folder with a checkbox for all its files."
+            "Files grouped by folder."
           ],
           "description": "How the Review Files view shows the files of the pull or merge request under review."
         },

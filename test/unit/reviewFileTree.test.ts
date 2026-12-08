@@ -1,16 +1,21 @@
 import { describe, expect, test } from 'vitest'
 import type { ChangedFile } from '../../shared/model'
 import {
-  isFolderViewed,
   reviewFileNodes,
+  threadCounts,
   type ReviewFileEntry,
   type ReviewFileNode,
   type ReviewFolderNode,
 } from '../../src/app/review/reviewFileTree'
 import type { ViewState } from '../../src/app/review/viewedFiles'
+import type { ReviewThread } from '../../src/forge/types'
 
 function entry(path: string, state: ViewState = 'unviewed'): ReviewFileEntry {
-  return { file: { path, status: 'modified' } as ChangedFile, state }
+  return {
+    file: { path, status: 'modified' } as ChangedFile,
+    state,
+    threads: { total: 0, open: 0 },
+  }
 }
 
 function shape(nodes: ReviewFileNode[]): unknown[] {
@@ -43,7 +48,7 @@ describe('reviewFileNodes', () => {
     ])
   })
 
-  test('counts a folder viewed when every file below it is', () => {
+  test('collects the files below a folder', () => {
     const [src] = reviewFileNodes(entries, true) as ReviewFolderNode[]
 
     expect(src?.entries.map((e) => e.file.path)).toEqual([
@@ -51,8 +56,16 @@ describe('reviewFileNodes', () => {
       'src/a.ts',
       'src/b.ts',
     ])
-    expect(src && isFolderViewed(src)).toBe(true)
-    const mixed = reviewFileNodes([entry('lib/a.ts', 'viewed'), entry('lib/b.ts', 'changed')], true)
-    expect(isFolderViewed(mixed[0] as ReviewFolderNode)).toBe(false)
+  })
+})
+
+describe('threadCounts', () => {
+  test('counts the threads of each file and the unresolved ones', () => {
+    const thread = (path: string, isResolved: boolean) => ({ path, isResolved }) as ReviewThread
+
+    expect([...threadCounts([thread('a', false), thread('a', true), thread('b', true)])]).toEqual([
+      ['a', { total: 2, open: 1 }],
+      ['b', { total: 1, open: 0 }],
+    ])
   })
 })

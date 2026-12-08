@@ -42,6 +42,7 @@ import type { RepoModel } from '../../repo/repoModel'
 import { errorMessage } from '../../util/logger'
 import { mapLimited } from '../../util/mapLimited'
 import { openRangeDiff, openRangeFileDiff, revisionOf, revisionUri } from '../diff'
+import { NO_THREADS, threadCounts } from '../../app/review/reviewFileTree'
 import type { ReviewFiles, ReviewFilesSource } from './reviewFilesView'
 import type { RequestsSource, ReviewedRequest } from './requestsView'
 import { ReviewNote, threadContext, threadLabel } from './reviewNote'
@@ -323,10 +324,12 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     if (!session) {
       return null
     }
+    const threads = threadCounts(session.review.threads)
     return {
       entries: session.review.files.map((file) => ({
         file,
         state: session.viewStates.get(file.path) ?? 'unviewed',
+        threads: threads.get(file.path) ?? NO_THREADS,
       })),
     }
   }
@@ -519,6 +522,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       ),
     )
     this.updateItem(session)
+    this.filesChanged.fire()
     await this.syncAllDisk()
   }
 

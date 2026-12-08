@@ -1,10 +1,31 @@
 import { buildFileTree, type FileTreeNode } from '../../../shared/fileTree'
 import type { ChangedFile } from '../../../shared/model'
+import type { ReviewThread } from '../../forge/types'
 import type { ViewState } from './viewedFiles'
+
+export interface ThreadCount {
+  total: number
+  open: number
+}
 
 export interface ReviewFileEntry {
   file: ChangedFile
   state: ViewState
+  threads: ThreadCount
+}
+
+export const NO_THREADS: ThreadCount = { total: 0, open: 0 }
+
+export function threadCounts(threads: readonly ReviewThread[]): Map<string, ThreadCount> {
+  const counts = new Map<string, ThreadCount>()
+  for (const thread of threads) {
+    const count = counts.get(thread.path) ?? NO_THREADS
+    counts.set(thread.path, {
+      total: count.total + 1,
+      open: count.open + (thread.isResolved ? 0 : 1),
+    })
+  }
+  return counts
 }
 
 export interface ReviewFolderNode {
@@ -46,8 +67,4 @@ export function reviewFileNodes(
   }
   const entryOf = new Map(sorted.map((entry) => [entry.file.path, entry]))
   return buildFileTree(sorted.map((entry) => entry.file)).flatMap((node) => toNode(node, entryOf))
-}
-
-export function isFolderViewed(folder: ReviewFolderNode): boolean {
-  return folder.entries.every((entry) => entry.state === 'viewed')
 }

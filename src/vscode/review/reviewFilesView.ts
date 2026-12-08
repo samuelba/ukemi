@@ -1,9 +1,8 @@
 import { posix } from 'node:path'
 import * as vscode from 'vscode'
-import { FILE_STATUS_LETTER, type ChangedFile, type FileStatus } from '../../../shared/model'
+import { FILE_STATUS_LETTER, type FileStatus } from '../../../shared/model'
 import type { Handler } from '../../app/commands/context'
 import {
-  isFolderViewed,
   reviewFileNodes,
   type ReviewFileEntry,
   type ReviewFileNode,
@@ -28,20 +27,48 @@ function isFileStatus(value: string): value is FileStatus {
   return value in FILE_STATUS_LETTER
 }
 
-function itemUri(path: string, file?: ChangedFile): vscode.Uri {
-  return vscode.Uri.from({ scheme: ITEM_SCHEME, path: `/${path}`, query: file?.status ?? '' })
+// The query carries what the decorations show, so an item gets a new URI when that changes.
+function itemUri(path: string, entry?: ReviewFileEntry): vscode.Uri {
+  const query = entry
+    ? new URLSearchParams({
+        status: entry.file.status,
+        threads: String(entry.threads.total),
+        open: String(entry.threads.open),
+      }).toString()
+    : ''
+  return vscode.Uri.from({ scheme: ITEM_SCHEME, path: `/${path}`, query })
+}
+
+function itemQuery(uri: vscode.Uri): URLSearchParams | null {
+  return uri.scheme === ITEM_SCHEME ? new URLSearchParams(uri.query) : null
 }
 
 const statusDecorations: vscode.FileDecorationProvider = {
   provideFileDecoration(uri) {
-    if (uri.scheme !== ITEM_SCHEME || !isFileStatus(uri.query)) {
+    const status = itemQuery(uri)?.get('status') ?? ''
+    if (!isFileStatus(status)) {
       return undefined
     }
     return new vscode.FileDecoration(
-      FILE_STATUS_LETTER[uri.query],
-      STATUS_TITLE[uri.query],
-      new vscode.ThemeColor(STATUS_COLOR[uri.query]),
+      FILE_STATUS_LETTER[status],
+      STATUS_TITLE[status],
+      new vscode.ThemeColor(STATUS_COLOR[status]),
     )
+  },
+}
+
+function threadsTooltip(total: number, open: number): string {
+  const threads = total === 1 ? '1 comment thread' : `${total} comment threads`
+  return open === total ? threads : `${threads}, ${open} unresolved`
+}
+
+// A provider of its own, so VS Code shows its badge next to the status letter.
+const threadDecorations: vscode.FileDecorationProvider = {
+  provideFileDecoration(uri) {
+    const query = itemQuery(uri)
+    const total = Number(query?.get('threads') ?? 0)
+    const open = Number(query?.get('open') ?? 0)
+    return total > 0 ? new vscode.FileDecoration('💬', threadsTooltip(total, open)) : undefined
   },
 }
 
@@ -82,14 +109,8 @@ function checkbox(isViewed: boolean, tooltip: string): vscode.TreeItem['checkbox
   }
 }
 
-function paths(node: ReviewFileNode): string[] {
-  return node.kind === 'file'
-    ? [node.entry.file.path]
-    : node.entries.map((entry) => entry.file.path)
-}
-
 // The files of the request under review, as a list or by folder, each with a checkbox to mark
-// it viewed. A folder's checkbox marks every file below it.
+// it viewed and a badge when it has comment threads.
 export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>, vscode.Disposable {
   private readonly change = new vscode.EventEmitter<undefined>()
   readonly onDidChangeTreeData = this.change.event
@@ -106,6 +127,7 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
       this.tree,
       this.change,
       vscode.window.registerFileDecorationProvider(statusDecorations),
+      vscode.window.registerFileDecorationProvider(threadDecorations),
       source.onDidChangeFiles(() => this.refresh()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration(`ukemi.${MODE_SETTING}`)) {
@@ -120,7 +142,7 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
             : vscode.TreeItemCheckboxState.Unchecked
           const marked = event.items
             .filter(([, state]) => state === wanted)
-            .flatMap(([node]) => paths(node))
+            .flatMap(([node]) => (node.kind === 'file' ? [node.entry.file.path] : []))
           if (marked.length > 0) {
             void source.setViewed([...new Set(marked)], isViewed)
           }
@@ -163,10 +185,6 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     item.resourceUri = itemUri(folder.path)
     item.iconPath = vscode.ThemeIcon.Folder
     item.description = `${viewed}/${folder.entries.length}`
-    item.checkboxState = checkbox(
-      isFolderViewed(folder),
-      isFolderViewed(folder) ? 'Mark every file as not viewed' : 'Mark every file as viewed',
-    )
     item.contextValue = 'folder'
     return item
   }
@@ -176,7 +194,7 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     const item = new vscode.TreeItem(posix.basename(file.path))
     item.id = `file:${file.path}`
     item.description = fileDescription(entry, this.asTree)
-    item.resourceUri = itemUri(file.path, file)
+    item.resourceUri = itemUri(file.path, entry)
     item.tooltip = `${STATUS_TITLE[file.status]}: ${file.path}`
     item.checkboxState = checkbox(
       state === 'viewed',
