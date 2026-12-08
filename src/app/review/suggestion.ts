@@ -57,6 +57,28 @@ export function linesIn(lines: readonly string[], range: LineRange): string[] | 
   return range.end <= lines.length ? lines.slice(range.start - 1, range.end) : null
 }
 
+// Where the head's lines of a range are in the file now: at the same place, or the one place they
+// moved to. Null when they changed, or show up more than once away from their place.
+export function rangeInFile(
+  file: readonly string[],
+  head: readonly string[],
+  range: LineRange,
+): LineRange | null {
+  const wanted = linesIn(head, range)
+  if (!wanted || wanted.length === 0) {
+    return null
+  }
+  const matchesAt = (start: number) =>
+    wanted.every((line, offset) => file[start - 1 + offset] === line)
+  if (matchesAt(range.start)) {
+    return range
+  }
+  const starts = Array.from({ length: file.length - wanted.length + 1 }, (_, index) => index + 1)
+  const found = starts.filter(matchesAt)
+  const start = found.length === 1 ? found[0] : undefined
+  return start === undefined ? null : { start, end: start + wanted.length - 1 }
+}
+
 function fenceAround(lines: readonly string[]): string {
   const runs = lines.flatMap((line) => line.match(/`+/g) ?? []).map((run) => run.length)
   return '`'.repeat(Math.max(3, ...runs.map((length) => length + 1)))

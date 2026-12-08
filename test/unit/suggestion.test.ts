@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   linesIn,
+  rangeInFile,
   showSuggestions,
   suggestedRange,
   suggestionBlock,
@@ -129,5 +130,27 @@ describe('showSuggestions', () => {
   test('leaves other code blocks alone', () => {
     const body = '```ts\nconst suggestion = 1\n```\n~~~\n```suggestion\n~~~'
     expect(showSuggestions(body)).toBe(body)
+  })
+})
+
+describe('rangeInFile', () => {
+  const head = ['a', 'b', 'c', 'd']
+
+  test('keeps the range when the file still has the lines there', () => {
+    expect(rangeInFile(head, head, { start: 2, end: 3 })).toEqual({ start: 2, end: 3 })
+  })
+
+  test('follows the lines when lines above them were added or removed', () => {
+    expect(rangeInFile(['x', 'y', ...head], head, { start: 2, end: 3 })).toEqual({
+      start: 4,
+      end: 5,
+    })
+    expect(rangeInFile(['c', 'd'], head, { start: 3, end: 4 })).toEqual({ start: 1, end: 2 })
+  })
+
+  test('is null when the lines changed or show up twice elsewhere', () => {
+    expect(rangeInFile(['a', 'B', 'c', 'd'], head, { start: 2, end: 3 })).toBeNull()
+    expect(rangeInFile(['b', 'c', 'x', 'b', 'c'], head, { start: 2, end: 3 })).toBeNull()
+    expect(rangeInFile(head, head, { start: 4, end: 5 })).toBeNull()
   })
 })
