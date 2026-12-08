@@ -17,7 +17,19 @@ import {
   type HttpFetch,
   type MergeMethod,
   type MergeOutcome,
+  type OpenRequest,
+  type RequestHead,
+  type RequestLifecycle,
 } from './types'
+import {
+  checkoutMergeRequestSchema,
+  headRepository,
+  MAX_OPEN_MERGE_REQUESTS,
+  mergeRequestHead,
+  mergeRequestLifecycle,
+  openMergeRequest,
+  sourceProjectSchema,
+} from './gitlabCheckout'
 
 // Job lists cost several calls each, so only this many of the user's open requests load them.
 const JOB_DETAIL_LIMIT = 10
@@ -455,6 +467,53 @@ export class GitlabClient implements ForgeClient {
     } catch (error: unknown) {
       return nullUnlessRateLimited(error)
     }
+  }
+
+  async listOpenRequests(limit: number): Promise<OpenRequest[]> {
+    const count = Math.max(1, Math.min(limit, MAX_OPEN_MERGE_REQUESTS))
+    const body = await this.call(
+      this.projectUrl(
+        `/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page=${count}`,
+      ),
+    )
+    return z.array(checkoutMergeRequestSchema).parse(body).map(openMergeRequest)
+  }
+
+  async requestHead(number: number): Promise<RequestHead> {
+    const mr = checkoutMergeRequestSchema.parse(
+      await this.call(this.projectUrl(`/merge_requests/${number}`)),
+    )
+    const head = openMergeRequest(mr)
+    if (!head.isFork || mr.source_project_id == null) {
+      return mergeRequestHead(mr, null)
+    }
+    try {
+      const project = sourceProjectSchema.parse(
+        await this.call(this.api(`/projects/${mr.source_project_id}`)),
+      )
+      return mergeRequestHead(mr, headRepository(project))
+    } catch (error: unknown) {
+      if (error instanceof ForgeError && error.status === 404) {
+        return mergeRequestHead(mr, null)
+      }
+      throw error
+    }
+  }
+
+  async requestStates(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>> {
+    const wanted = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number))
+    const states = new Map<number, RequestLifecycle>()
+    for (let start = 0; start < wanted.length; start += MAX_OPEN_MERGE_REQUESTS) {
+      const page = wanted.slice(start, start + MAX_OPEN_MERGE_REQUESTS)
+      const iids = page.map((number) => `iids[]=${number}`).join('&')
+      const body = await this.call(
+        this.projectUrl(`/merge_requests?${iids}&per_page=${MAX_OPEN_MERGE_REQUESTS}`),
+      )
+      for (const mr of z.array(checkoutMergeRequestSchema).parse(body)) {
+        states.set(mr.iid, mergeRequestLifecycle(mr.state))
+      }
+    }
+    return states
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

@@ -1,0 +1,295 @@
+import type { Remote } from '../../shared/model'
+import type { ForgeTarget } from '../forge/detect'
+import { isSshRemoteUrl, parseRemoteUrl, type RemoteLocation } from '../forge/remoteUrl'
+import type { ForgeClient, HeadRepository, OpenRequest, RequestHead } from '../forge/types'
+import { bookmarkRevision } from '../jj/revsets'
+import type { RepoModel } from '../repo/repoModel'
+import { readRequestRemotes, recordRemoteRequest } from '../repo/requestRemotes'
+import { errorMessage } from '../util/logger'
+import type { CommandEnv } from './commands/context'
+import { showForgeMissing } from './forgeMissing'
+import { confirm, type PickItem } from './ui'
+
+const OPEN_REQUEST_LIMIT = 50
+
+interface CheckoutRemote {
+  name: string
+  url: string
+  add: boolean
+  // Ukemi added it for an earlier request, so this request's head joins its fetch list.
+  isRecorded: boolean
+}
+
+interface RequestPick extends PickItem {
+  number: number
+}
+
+export function sameRepository(url: string, location: RemoteLocation): boolean {
+  const parsed = parseRemoteUrl(url)
+  return (
+    parsed !== null &&
+    parsed.host === location.host.toLowerCase() &&
+    parsed.projectPath.toLowerCase() === location.projectPath.toLowerCase()
+  )
+}
+
+export function remoteForRepository(
+  remotes: readonly Remote[],
+  location: RemoteLocation,
+): Remote | undefined {
+  return remotes.find((remote) => sameRepository(remote.url, location))
+}
+
+export function forkRemoteName(owner: string, remotes: readonly Remote[]): string {
+  const base =
+    owner
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^[-.]+|[-.]+$/g, '') || 'fork'
+  // jj keeps `git` for the colocated repository.
+  const taken = new Set(['git', ...remotes.map((remote) => remote.name)])
+  if (!taken.has(base)) {
+    return base
+  }
+  for (let suffix = 2; ; suffix++) {
+    const name = `${base}-${suffix}`
+    if (!taken.has(name)) {
+      return name
+    }
+  }
+}
+
+// git would read a part that starts with `-` as an option of ssh.
+function isCloneUrlOf(url: string, repository: HeadRepository, host: string): boolean {
+  const isKnownScheme =
+    /^(https|ssh):\/\/[^-\s]/i.test(url) || /^[^@/\s-][^@/\s]*@[^:/\s-][^:/\s]*:/.test(url)
+  return (
+    isKnownScheme &&
+    !/\s|@-/.test(url) &&
+    sameRepository(url, { host, projectPath: repository.projectPath })
+  )
+}
+
+// The fork's URL on the same server, with the main remote's protocol when the forge offers it.
+export function forkCloneUrl(repository: HeadRepository, preferSsh: boolean, host: string) {
+  const candidates = preferSsh
+    ? [repository.sshUrl, repository.httpsUrl]
+    : [repository.httpsUrl, repository.sshUrl]
+  return candidates.find((url) => isCloneUrlOf(url, repository, host)) ?? null
+}
+
+function requestNumber(digits: string | undefined): number | null {
+  const number = Number(digits)
+  return digits && Number.isSafeInteger(number) && number > 0 ? number : null
+}
+
+function decodedPath(url: URL): string | null {
+  try {
+    return decodeURIComponent(url.pathname)
+  } catch {
+    return null
+  }
+}
+
+// A request number such as `12` or `#12`, or the request's URL on this forge.
+export function parseRequestReference(text: string, target: ForgeTarget): number | null {
+  const trimmed = text.trim()
+  const plain = /^#?(\d+)$/.exec(trimmed)
+  if (plain) {
+    return requestNumber(plain[1])
+  }
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || url.hostname.toLowerCase() !== target.host.toLowerCase()) {
+    return null
+  }
+  const path = decodedPath(url)?.replace(/^\/+/, '').toLowerCase() ?? ''
+  const project = target.projectPath.toLowerCase()
+  const match = /^(.+?)\/(?:-\/)?(?:pull|merge_requests)\/(\d+)(?:\/.*)?$/.exec(path)
+  return match?.[1] === project ? requestNumber(match[2]) : null
+}
+
+function requestDetail(request: OpenRequest): string {
+  const parts = [
+    request.author ?? 'unknown author',
+    `${request.headBranch} → ${request.baseBranch}`,
+    ...(request.isFork ? ['fork'] : []),
+    ...(request.isDraft ? ['draft'] : []),
+  ]
+  return parts.join(' · ')
+}
+
+async function pickRequest(
+  env: CommandEnv,
+  client: ForgeClient,
+  target: ForgeTarget,
+): Promise<number | undefined> {
+  let requests: OpenRequest[]
+  try {
+    requests = await env.ui.progress('Loading open requests', async () =>
+      client.listOpenRequests ? client.listOpenRequests(OPEN_REQUEST_LIMIT) : [],
+    )
+  } catch (error: unknown) {
+    void env.ui.error(`Ukemi: could not load the open requests: ${errorMessage(error)}`)
+    return undefined
+  }
+  const items: RequestPick[] = requests.map((request) => ({
+    label: `#${request.number} ${request.title}`,
+    description: requestDetail(request),
+    number: request.number,
+  }))
+  const labels = new Set(items.map((item) => item.label))
+  const choice = await env.ui.pickOrType(items, {
+    title: 'Check out request',
+    placeholder: 'Pick an open request, or type its number or URL',
+    matchOnDescription: true,
+    validate: (value) =>
+      labels.has(value) || parseRequestReference(value, target) !== null
+        ? null
+        : `Type a request number or a request URL of ${target.projectPath}`,
+  }).choice
+  if (choice === undefined) {
+    return undefined
+  }
+  return typeof choice === 'string'
+    ? (parseRequestReference(choice, target) ?? undefined)
+    : choice.number
+}
+
+async function chooseRemote(
+  env: CommandEnv,
+  model: RepoModel,
+  target: ForgeTarget,
+  head: RequestHead,
+): Promise<CheckoutRemote | undefined> {
+  const [remotes, records] = await Promise.all([
+    model.repo.remotes(),
+    readRequestRemotes(model.root),
+  ])
+  const recorded = (name: string) => records.some((record) => record.name === name)
+  if (!head.isFork) {
+    return { name: target.remote, url: '', add: false, isRecorded: false }
+  }
+  const fork = head.headRepository
+  if (!fork) {
+    void env.ui.warn(`Ukemi: the fork of #${head.number} was deleted, so it cannot be fetched.`)
+    return undefined
+  }
+  const existing = remoteForRepository(remotes, {
+    host: target.host,
+    projectPath: fork.projectPath,
+  })
+  if (existing) {
+    return { ...existing, add: false, isRecorded: recorded(existing.name) }
+  }
+  const mainUrl = remotes.find((remote) => remote.name === target.remote)?.url ?? ''
+  const url = forkCloneUrl(fork, isSshRemoteUrl(mainUrl), target.host)
+  if (!url) {
+    void env.ui.warn(`Ukemi: the fork ${fork.projectPath} is not on ${target.host}.`)
+    return undefined
+  }
+  const name = forkRemoteName(fork.owner, remotes)
+  const agreed = await confirm(
+    env.ui,
+    `Add remote "${name}" to check out #${head.number}?`,
+    'Add Remote',
+    `#${head.number} comes from the fork ${fork.projectPath}. Ukemi adds ${url} as remote "${name}" and fetches only the request's branch from it. Clean Up removes the remote again.`,
+  )
+  return agreed ? { name, url, add: true, isRecorded: false } : undefined
+}
+
+async function fetchedHead(model: RepoModel, head: RequestHead, remote: string): Promise<string> {
+  const revision = bookmarkRevision(head.headBranch, remote)
+  const [commitId] = await model.repo.commitIds(`present(${revision})`)
+  if (!commitId) {
+    throw new Error(`the branch ${head.headBranch} is not on remote ${remote}`)
+  }
+  return commitId
+}
+
+async function applyCheckout(
+  model: RepoModel,
+  target: ForgeTarget,
+  head: RequestHead,
+  remote: CheckoutRemote,
+): Promise<string> {
+  // Recorded first, so a background fetch never sees the new remote unscoped.
+  if (remote.add || remote.isRecorded) {
+    await recordRemoteRequest(
+      model.root,
+      { name: remote.name, url: remote.url },
+      { number: head.number, headBranch: head.headBranch },
+    )
+  }
+  if (remote.add) {
+    await model.repo.addRemote(remote.name, remote.url)
+  }
+  if (remote.name === target.remote) {
+    await model.repo.fetch({ remote: remote.name, branches: [head.headBranch, head.baseBranch] })
+  } else {
+    await model.repo.fetch({ remote: remote.name, branches: [head.headBranch] })
+    await model.repo.fetch({ remote: target.remote, branches: [head.baseBranch] })
+  }
+  const commitId = await fetchedHead(model, head, remote.name)
+  await model.repo.newChange([commitId])
+  return commitId
+}
+
+async function loadHead(
+  env: CommandEnv,
+  client: ForgeClient,
+  number: number,
+): Promise<RequestHead | undefined> {
+  try {
+    return await env.ui.progress(`Loading #${number}`, async () => {
+      if (!client.requestHead) {
+        throw new Error('this forge cannot look up a request')
+      }
+      return client.requestHead(number)
+    })
+  } catch (error: unknown) {
+    void env.ui.error(`Ukemi: could not load #${number}: ${errorMessage(error)}`)
+    return undefined
+  }
+}
+
+// Fetches a request's head and starts a new change on it. A request from a fork gets a remote of
+// its own, after the user agrees.
+export async function checkOutRequest(env: CommandEnv, model: RepoModel): Promise<void> {
+  const target = await env.forge.target(model)
+  if (!target) {
+    await showForgeMissing(model, env)
+    return
+  }
+  const client = await env.forge.client(model, true)
+  if (!client) {
+    void env.ui.warn('Ukemi: sign-in was cancelled.')
+    return
+  }
+  const number = await pickRequest(env, client, target)
+  if (number === undefined) {
+    return
+  }
+  const head = await loadHead(env, client, number)
+  const remote = head ? await chooseRemote(env, model, target, head) : undefined
+  if (!head || !remote) {
+    return
+  }
+  const commitId = await env.operations.run(`Check out #${head.number}`, model, () =>
+    applyCheckout(model, target, head, remote),
+  )
+  if (commitId === undefined) {
+    return
+  }
+  if (head.headSha && commitId !== head.headSha) {
+    void env.ui.warn(
+      `Ukemi: the fetched head of #${head.number} differs from the forge's. The request may have changed meanwhile; fetch again to update it.`,
+    )
+    return
+  }
+  void env.ui.info(`Ukemi: checked out #${head.number} "${head.title}" in a new change.`)
+}

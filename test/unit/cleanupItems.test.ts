@@ -345,6 +345,7 @@ function selection(overrides: Partial<CleanupSelection> = {}): CleanupSelection 
     deleteWorkspaceFiles: [],
     divergent: [],
     undescribed: [],
+    requestRemotes: [],
     ...overrides,
   }
 }
@@ -375,6 +376,7 @@ describe('cleanupSteps', () => {
       ],
       undescribed: [],
       undescribedTruncated: false,
+      requestRemotes: [],
       divergent: [
         {
           changeId: 'change',
@@ -455,6 +457,7 @@ describe('cleanupSteps', () => {
       divergent: [],
       undescribed: [],
       undescribedTruncated: false,
+      requestRemotes: [],
     }
 
     expect(
@@ -489,6 +492,7 @@ describe('cleanupSteps', () => {
       divergent: [],
       undescribed: [],
       undescribedTruncated: false,
+      requestRemotes: [],
     }
 
     expect(cleanupSteps(snapshot, selection({ deletedBookmarks: ['topic'] }))).toEqual([
@@ -506,6 +510,7 @@ describe('cleanupSteps', () => {
       divergent: [],
       undescribed: [],
       undescribedTruncated: false,
+      requestRemotes: [],
     }
 
     expect(
@@ -527,6 +532,7 @@ describe('cleanupSteps', () => {
       divergent: [],
       undescribed: [],
       undescribedTruncated: false,
+      requestRemotes: [],
     }
 
     expect(cleanupSteps(snapshot, selection({ abandonBookmarkCommits: ['topic'] }))).toEqual([])
@@ -559,6 +565,7 @@ describe('cleanupSteps', () => {
         },
       ],
       undescribedTruncated: false,
+      requestRemotes: [],
     }
 
     expect(cleanupSteps(snapshot, selection({ undescribed: ['empty', 'stuck'] }))).toEqual([
@@ -578,6 +585,7 @@ describe('cleanupSteps', () => {
       divergent: [],
       undescribed: [],
       undescribedTruncated: false,
+      requestRemotes: [],
     }
 
     expect(
@@ -611,6 +619,7 @@ describe('forgottenWorkspaceRoots', () => {
     divergent: [],
     undescribed: [],
     undescribedTruncated: false,
+    requestRemotes: [],
   }
 
   test('returns selected workspace roots other than the active one', () => {

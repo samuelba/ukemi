@@ -16,6 +16,7 @@ export type CleanupAction =
     }
   | { type: 'workspace' | 'deleteFiles'; name: string; selected: boolean }
   | { type: 'drop' | 'undescribed'; commitId: string; selected: boolean }
+  | { type: 'requestRemote'; name: string; selected: boolean }
 
 export const NO_CHOICES: CleanupChoices = {
   bookmarks: new Set(),
@@ -26,6 +27,7 @@ export const NO_CHOICES: CleanupChoices = {
   deleteFiles: new Set(),
   drops: new Set(),
   undescribedDrops: new Set(),
+  requestRemotes: new Set(),
 }
 
 export const INITIAL_CLEANUP: CleanupState = { snapshot: null, choices: NO_CHOICES }
@@ -89,6 +91,8 @@ function choose(
         ...c,
         undescribedDrops: toggle(c.undescribedDrops, action.commitId, action.selected),
       }
+    case 'requestRemote':
+      return { ...c, requestRemotes: toggle(c.requestRemotes, action.name, action.selected) }
   }
 }
 
@@ -116,6 +120,7 @@ export function selectionOf(choices: CleanupChoices): CleanupSelection {
     deleteWorkspaceFiles: [...choices.deleteFiles].filter((name) => choices.workspaces.has(name)),
     divergent: [...choices.drops],
     undescribed: [...choices.undescribedDrops],
+    requestRemotes: [...choices.requestRemotes],
   }
 }
 
@@ -126,6 +131,7 @@ export function countOf(choices: CleanupChoices): number {
     choices.deleted.size +
     choices.workspaces.size +
     choices.drops.size +
-    choices.undescribedDrops.size
+    choices.undescribedDrops.size +
+    choices.requestRemotes.size
   )
 }

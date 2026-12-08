@@ -13,6 +13,32 @@ export interface CreateRequestInput {
 
 export type NativeStackResult = 'created' | 'extended' | 'unchanged' | 'unavailable' | 'diverged'
 
+export interface OpenRequest {
+  number: number
+  title: string
+  author: string | null
+  isDraft: boolean
+  headBranch: string
+  baseBranch: string
+  isFork: boolean
+}
+
+export interface HeadRepository {
+  projectPath: string
+  owner: string
+  httpsUrl: string
+  sshUrl: string
+}
+
+export interface RequestHead extends OpenRequest {
+  url: string
+  headSha: string
+  // Null when the fork was deleted. GitLab leaves it out for a request from the same project.
+  headRepository: HeadRepository | null
+}
+
+export type RequestLifecycle = 'open' | 'merged' | 'closed'
+
 export interface ForgeClient {
   readonly kind: ForgeKind
   readonly host: string
@@ -23,6 +49,11 @@ export interface ForgeClient {
   syncNativeStack?(numbers: readonly number[]): Promise<NativeStackResult>
   // The CI of a pushed commit. Null when the forge does not know the commit.
   commitCi?(commitId: string): Promise<CommitCi | null>
+  // Every author's open requests, newest first.
+  listOpenRequests?(limit: number): Promise<OpenRequest[]>
+  requestHead?(number: number): Promise<RequestHead>
+  // Requests the forge does not know are left out.
+  requestStates?(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>>
 }
 
 export type HttpFetch = (url: string, init: RequestInit) => Promise<Response>

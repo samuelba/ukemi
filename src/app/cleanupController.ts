@@ -2,6 +2,7 @@ import type { Commit } from '../../shared/model'
 import type { CommitView } from '../../shared/protocol'
 import type {
   CleanupHostMessage,
+  CleanupRequestState,
   CleanupSnapshot,
   CleanupWebviewMessage,
 } from '../../shared/cleanup'
@@ -142,6 +143,16 @@ function openCleanupFile(
   })
 }
 
+// Never prompts for a sign-in: without a forge the requests show as unknown.
+async function forgeRequestStates(
+  env: CommandEnv,
+  model: RepoModel,
+  numbers: readonly number[],
+): Promise<ReadonlyMap<number, CleanupRequestState>> {
+  const client = await env.forge.client(model, false)
+  return client?.requestStates ? client.requestStates(numbers) : new Map()
+}
+
 async function postSnapshot(
   env: CommandEnv,
   panel: PanelChannel<CleanupHostMessage>,
@@ -150,7 +161,9 @@ async function postSnapshot(
 ): Promise<void> {
   try {
     const openFolders = env.folders.folders().map((folder) => folder.path)
-    const snapshot = await loadCleanup(model.repo, openFolders)
+    const snapshot = await loadCleanup(model.repo, openFolders, (numbers) =>
+      forgeRequestStates(env, model, numbers),
+    )
     save(snapshot)
     await panel.post({ type: 'load', snapshot })
   } catch (error: unknown) {

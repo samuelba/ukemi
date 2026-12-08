@@ -4,6 +4,7 @@ import {
   type CleanupBookmark,
   type CleanupDeletedBookmark,
   type CleanupDivergence,
+  type CleanupRequestRemote,
   type CleanupRevision,
   type CleanupUndescribed,
   type CleanupWebviewMessage,
@@ -349,6 +350,69 @@ export function WorkspaceSection({
                   }
                 />
               </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </CleanupSection>
+  )
+}
+
+const REQUEST_REMOTE_COLUMNS: readonly Column[] = [
+  { className: 'col-check' },
+  { className: 'col-name', header: 'Remote' },
+  { className: 'col-text', header: 'Requests' },
+  { className: 'col-note', header: 'Commits' },
+]
+
+export function RequestRemoteSection({
+  remotes,
+  choices,
+  dispatch,
+}: ChoiceProps & { remotes: readonly CleanupRequestRemote[] }) {
+  return (
+    <CleanupSection
+      title="Request checkouts"
+      count={remotes.length}
+      tableClass="request-remotes"
+      columns={REQUEST_REMOTE_COLUMNS}
+      note={
+        <>
+          Remotes Ukemi added to check out requests from forks. Removes the remote and abandons the
+          fetched commits that only it keeps. A change of yours built on them stays, and so do they.
+          A remote is checked once all of its requests are merged or closed.
+        </>
+      }
+    >
+      <tbody>
+        {remotes.map((remote) => {
+          const inputId = `request-remote-${remote.name}`
+          const count = remote.abandonCommitIds.length
+          return (
+            <tr key={remote.name}>
+              <td>
+                <input
+                  id={inputId}
+                  type="checkbox"
+                  checked={choices.requestRemotes.has(remote.name)}
+                  onChange={(event) =>
+                    dispatch({
+                      type: 'requestRemote',
+                      name: remote.name,
+                      selected: event.target.checked,
+                    })
+                  }
+                />
+              </td>
+              <Cell htmlFor={inputId} className="name">
+                <span title={remote.url}>{remote.name}</span>
+              </Cell>
+              <Cell htmlFor={inputId} className="muted">
+                {remote.detail}
+              </Cell>
+              <Cell htmlFor={inputId} className="muted">
+                {count === 0 ? 'none' : `abandons ${count}`}
+              </Cell>
             </tr>
           )
         })}

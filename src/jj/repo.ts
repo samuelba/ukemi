@@ -29,6 +29,13 @@ import {
 } from './parse'
 import { bookmarkRevision, commitSetRevset, exactBookmark, rootFileset } from './revsets'
 import {
+  branchFlags,
+  fetchArgLists,
+  NO_REQUEST_REMOTES,
+  remoteFlags,
+  type RequestRemoteHeads,
+} from './fetchPlan'
+import {
   FIX_TIMEOUT_MS,
   JjRunner,
   NETWORK_TIMEOUT_MS,
@@ -120,13 +127,15 @@ export class JjRepo {
     private readonly runner: JjRunner,
     // Reads see the repository as of this operation. See atOperation.
     private readonly operationId: string | null = null,
+    private readonly requestRemotes: () => Promise<RequestRemoteHeads> = async () =>
+      NO_REQUEST_REMOTES,
   ) {}
 
   // A view for reads that must agree with each other, like the parallel reads of one refresh:
   // without it, a command that lands between them gives some reads the new state and others the
   // old one. It cannot run commands.
   atOperation(operationId: string): JjRepo {
-    return new JjRepo(this.root, this.runner, operationId)
+    return new JjRepo(this.root, this.runner, operationId, this.requestRemotes)
   }
 
   get isColocated(): boolean {
@@ -721,15 +730,44 @@ export class JjRepo {
   }
 
   // A clone made with `-b` limits plain fetches to those bookmarks, so branches can be named here.
-  fetch(options: { interactive?: boolean; branches?: readonly string[] } = {}) {
+  fetch(options: { interactive?: boolean; branches?: readonly string[]; remote?: string } = {}) {
     const env = options.interactive === false ? { UKEMI_ASKPASS_INTERACTIVE: '0' } : undefined
-    const branches = [...new Set(options.branches ?? [])]
-    const args =
-      branches.length > 0
-        ? ['git', 'fetch', ...branches.flatMap((name) => ['--branch', exactBookmark(name)])]
-        : ['git', 'fetch', '--all-remotes']
     const background = options.interactive === false
-    return this.network.run(() => this.runNetworkNow(args, { env, background }))
+    const run = (args: readonly string[]) => this.runNetworkNow(args, { env, background })
+    const branches = options.branches ?? []
+    if (branches.length > 0 || options.remote) {
+      const remotes = options.remote ? remoteFlags([options.remote]) : []
+      return this.network.run(() => run(['git', 'fetch', ...remotes, ...branchFlags(branches)]))
+    }
+    return this.network.run(async () => {
+      const [remotes, requestRemotes] = await Promise.all([this.remotes(), this.requestRemotes()])
+      const lists = fetchArgLists(
+        remotes.map((remote) => remote.name),
+        requestRemotes,
+      )
+      // A fork that went away must not keep the other remotes from fetching.
+      const results = []
+      const errors: unknown[] = []
+      for (const args of lists) {
+        try {
+          results.push(await run(args))
+        } catch (error: unknown) {
+          errors.push(error)
+        }
+      }
+      if (errors.length > 0) {
+        throw errors[0]
+      }
+      return results[results.length - 1]
+    })
+  }
+
+  addRemote(name: string, url: string) {
+    return this.mutate(['git', 'remote', 'add', name, url])
+  }
+
+  removeRemote(name: string) {
+    return this.mutate(['git', 'remote', 'remove', name])
   }
 
   // The snapshot runs once the push's turn comes, so edits made while it waited are pushed too.

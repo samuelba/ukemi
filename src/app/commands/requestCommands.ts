@@ -22,6 +22,7 @@ import { bodyAfterTitle, bookmarkSlug, firstLine, validateBookmarkName } from '.
 import { describeSync, syncStacks } from '../stackSync'
 import { errorMessage } from '../../util/logger'
 import { showForgeMissing } from '../forgeMissing'
+import { checkOutRequest } from '../requestCheckout'
 import { confirm, pickLabel, type PickItem } from '../ui'
 import { bookmarkHandler, commitForBookmark, type BookmarkTarget } from './bookmarkCommands'
 import {
@@ -460,5 +461,13 @@ export function requestCommands(env: CommandEnv): Record<string, Handler> {
     'ukemi.request.cleanup': requestHandler(env, (model, request) =>
       cleanupRequest(env, model, request),
     ),
+    'ukemi.request.checkout': async () => {
+      const model = env.registry.activeModel
+      if (!model) {
+        void env.ui.warn('Ukemi: no jj repository is active.')
+        return
+      }
+      await checkOutRequest(env, model)
+    },
   }
 }

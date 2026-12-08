@@ -24,7 +24,19 @@ import {
   type MergeMethod,
   type MergeOutcome,
   type NativeStackResult,
+  type OpenRequest,
+  type RequestHead,
+  type RequestLifecycle,
 } from './types'
+import {
+  MAX_OPEN_REQUESTS,
+  OPEN_PULLS_QUERY,
+  parseOpenPulls,
+  parsePullHead,
+  parsePullStates,
+  PULL_HEAD_QUERY,
+  pullStatesQuery,
+} from './githubCheckout'
 
 const checkRunSchema = z.object({
   __typename: z.literal('CheckRun'),
@@ -407,6 +419,38 @@ export class GithubClient implements ForgeClient {
       return null
     }
     return { commitId, ...rollupCi(commit.statusCheckRollup, commit.url) }
+  }
+
+  private async graphql(query: string, variables: Record<string, unknown>): Promise<unknown> {
+    const body = await this.call(this.graphqlUrl, {
+      method: 'POST',
+      body: JSON.stringify({
+        query,
+        variables: { owner: this.owner, name: this.name, ...variables },
+      }),
+    })
+    const error = graphqlError(body)
+    if (error) {
+      throw error
+    }
+    return body
+  }
+
+  async listOpenRequests(limit: number): Promise<OpenRequest[]> {
+    const count = Math.max(1, Math.min(limit, MAX_OPEN_REQUESTS))
+    return parseOpenPulls(await this.graphql(OPEN_PULLS_QUERY, { count }))
+  }
+
+  async requestHead(number: number): Promise<RequestHead> {
+    return parsePullHead(await this.graphql(PULL_HEAD_QUERY, { number }), number)
+  }
+
+  async requestStates(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>> {
+    const wanted = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number))
+    if (wanted.length === 0) {
+      return new Map()
+    }
+    return parsePullStates(await this.graphql(pullStatesQuery(wanted), {}))
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

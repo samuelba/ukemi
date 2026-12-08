@@ -24,6 +24,7 @@ import {
   type GraphView,
 } from './rememberedView'
 import type { SettingsChange } from './settings'
+import { readRemoteHeads } from '../repo/requestRemotes'
 import { savedRevsetByLabel } from '../../shared/savedRevsets'
 
 const ACTIVE_REFRESH_DELAY_MS = 400
@@ -313,7 +314,8 @@ export class RepoRegistry implements Disposable {
     const defaults = this.defaultView(root)
     // A remembered view without a revset stays on its filter, even with a default revset.
     const view = readView(this.host.store, root, defaults) ?? defaults
-    const model = new RepoModel(new JjRepo(root, this.runner), this.logger, {
+    const repo = new JjRepo(root, this.runner, null, () => readRemoteHeads(root))
+    const model = new RepoModel(repo, this.logger, {
       depth: view.depth,
       filter: view.filter,
       revset: view.revset ?? null,
