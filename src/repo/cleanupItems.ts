@@ -1,4 +1,4 @@
-import { isAbsolute, relative, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import type {
   CleanupBookmark,
   CleanupDeletedBookmark,
@@ -16,6 +16,7 @@ import { parseRemoteUrl } from '../forge/remoteUrl'
 import { quoteRevsetString } from '../jj/revsets'
 import { firstLine } from '../util/text'
 import { sameFolder } from './workspaceItems'
+import { isInside } from '../util/paths'
 
 const GIT_REMOTE = 'git'
 
@@ -342,18 +343,13 @@ function workspaceDetail(row: WorkspaceRecord): string {
   return line.length > 0 ? line : '(no description)'
 }
 
-function containsPath(parent: string, child: string): boolean {
-  const rel = relative(parent, child)
-  return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel)
-}
-
 export function removableWorkspaceFolder(repoRoot: string, root: string | null): string | null {
   if (root === null) {
     return null
   }
   const target = resolve(root)
   const repo = resolve(repoRoot)
-  if (target === repo || containsPath(target, repo)) {
+  if (target === repo || isInside(target, repo)) {
     return null
   }
   return target

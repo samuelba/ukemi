@@ -5,7 +5,6 @@ import type { JjRunner } from '../jj/runner'
 import {
   discoverRepos,
   findRepoRootUpwards,
-  isInside,
   isJjRepo,
   type DiscoveredRepo,
   type RepoKind,
@@ -13,6 +12,7 @@ import {
 import { repoLabel } from '../repo/labels'
 import { RepoModel } from '../repo/repoModel'
 import { errorMessage, type Logger } from '../util/logger'
+import { isInside } from '../util/paths'
 import { Debouncer } from './debouncer'
 import { Emitter, type Disposable } from './events'
 import type { Host } from './host'

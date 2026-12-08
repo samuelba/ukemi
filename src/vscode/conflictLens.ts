@@ -1,4 +1,3 @@
-import { isAbsolute, relative, sep } from 'node:path'
 import * as vscode from 'vscode'
 import { z } from 'zod'
 import {
@@ -18,6 +17,7 @@ import type { RepoModel } from '../repo/repoModel'
 import { errorMessage } from '../util/logger'
 import type { CommandEnv, Handler } from '../app/commands/context'
 import type { RepoRegistry } from '../app/registry'
+import { isInside } from '../util/paths'
 
 const commandArgs = z.object({
   uri: z.string().optional(),
@@ -269,13 +269,8 @@ async function openDocument(uriText: string | undefined): Promise<vscode.TextDoc
 }
 
 export function modelForFile(registry: RepoRegistry, fsPath: string): RepoModel | null {
-  const matches = registry.models.filter((model) => insideRoot(model.root, fsPath))
+  const matches = registry.models.filter((model) => isInside(model.root, fsPath))
   return matches.sort((left, right) => right.root.length - left.root.length)[0] ?? null
-}
-
-function insideRoot(root: string, fsPath: string): boolean {
-  const rel = relative(root, fsPath)
-  return rel !== '' && !rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel)
 }
 
 function cursorLine(document: vscode.TextDocument): number {
