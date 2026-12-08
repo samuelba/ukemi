@@ -216,7 +216,7 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
     item.iconPath = new vscode.ThemeIcon(
       isReviewed ? 'eye' : request.isDraft ? 'git-pull-request-draft' : 'git-pull-request',
     )
-    item.contextValue = 'request'
+    item.contextValue = isReviewed ? 'request.reviewed' : 'request'
     item.command = {
       command: 'ukemi.requests.openOverview',
       title: 'Show Overview',
