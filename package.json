@@ -206,6 +206,26 @@
       {
         "view": "ukemi.bookmarks",
         "contents": "No bookmarks. Right-click a change in the graph → Set Bookmark…"
+      },
+      {
+        "view": "ukemi.requests",
+        "contents": "Open a jj repository to see the pull and merge requests that concern you.",
+        "when": "ukemi.requests.state == noRepository"
+      },
+      {
+        "view": "ukemi.requests",
+        "contents": "This repository has no GitHub or GitLab remote.",
+        "when": "ukemi.requests.state == noForge"
+      },
+      {
+        "view": "ukemi.requests",
+        "contents": "Sign in to see the pull and merge requests that wait for your review, are assigned to you or that you opened.\n[Sign In to GitHub or GitLab](command:ukemi.requests.signIn)",
+        "when": "ukemi.requests.state == signedOut"
+      },
+      {
+        "view": "ukemi.requests",
+        "contents": "This server cannot list your pull or merge requests.\n[Check Out Pull or Merge Request…](command:ukemi.request.checkout)",
+        "when": "ukemi.requests.state == cannotList"
       }
     ],
     "commands": [

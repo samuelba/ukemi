@@ -166,25 +166,33 @@ async function pickRequest(
     : choice.number
 }
 
+const OPEN_IN_BROWSER = 'Open in Browser'
+
 async function chooseRemote(
   env: CommandEnv,
   model: RepoModel,
   target: ForgeTarget,
   head: RequestHead,
 ): Promise<CheckoutRemote | undefined> {
-  const [remotes, records] = await Promise.all([
-    model.repo.remotes(),
-    readRequestRemotes(model.root),
-  ])
-  const recorded = (name: string) => records.some((record) => record.name === name)
   if (!head.isFork) {
     return { name: target.remote, url: '', add: false, isRecorded: false }
   }
   const fork = head.headRepository
   if (!fork) {
-    void env.ui.warn(`Ukemi: the fork of #${head.number} was deleted, so it cannot be fetched.`)
+    const choice = await env.ui.warn(
+      `Ukemi: the fork of #${head.number} was deleted, so its branch cannot be fetched. Its diff and comments are still in the browser.`,
+      OPEN_IN_BROWSER,
+    )
+    if (choice === OPEN_IN_BROWSER) {
+      await env.ui.openExternal(head.url)
+    }
     return undefined
   }
+  const [remotes, records] = await Promise.all([
+    model.repo.remotes(),
+    readRequestRemotes(model.root),
+  ])
+  const recorded = (name: string) => records.some((record) => record.name === name)
   const existing = remoteForRepository(remotes, {
     host: target.host,
     projectPath: fork.projectPath,
@@ -305,7 +313,7 @@ export async function checkOutRequest(
   }
   const client = await env.forge.client(model, true)
   if (!client) {
-    void env.ui.warn('Ukemi: sign-in was cancelled.')
+    void env.ui.warn('Ukemi: sign in to GitHub or GitLab to check out a request.')
     return
   }
   const number = options.number ?? (await pickRequest(env, client, target))

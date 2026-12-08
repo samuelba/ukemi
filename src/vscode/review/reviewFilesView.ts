@@ -153,7 +153,6 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     const files = this.source.reviewFiles()
     const viewed = files?.entries.filter((entry) => entry.state === 'viewed').length ?? 0
     this.tree.description = files ? `${viewed}/${files.entries.length} viewed` : undefined
-    this.tree.message = files ? undefined : 'Check out a pull or merge request to review it.'
     this.change.fire(undefined)
   }
 
@@ -175,7 +174,6 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
     item.resourceUri = itemUri(folder.path)
     item.iconPath = vscode.ThemeIcon.Folder
     item.description = `${viewed}/${folder.entries.length}`
-    item.contextValue = 'folder'
     return item
   }
 
@@ -190,7 +188,6 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
       state === 'viewed',
       state === 'viewed' ? 'Viewed: left out of Show Changes' : 'Mark as viewed',
     )
-    item.contextValue = state
     item.command = {
       command: 'ukemi.review.openFile',
       title: 'Open Changes',

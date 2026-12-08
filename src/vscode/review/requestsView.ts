@@ -8,6 +8,8 @@ import { errorMessage } from '../../util/logger'
 import { RequestOverviewPanels, type RequestRef } from './requestOverviewPanel'
 
 export const REQUESTS_VIEW = 'ukemi.requests'
+// Why the view shows no lists; the view's welcome text says what to do.
+const STATE_CONTEXT = 'ukemi.requests.state'
 // Lists older than this are read again when the view shows.
 const STALE_MS = 5 * 60_000
 
@@ -36,8 +38,9 @@ type ListNode = {
   open: boolean
 }
 type RequestItemNode = { kind: 'request'; list: RequestList; root: string; request: OpenRequest }
-type MessageNode = { kind: 'message'; key: string; text: string; command?: vscode.Command }
+type MessageNode = { kind: 'message'; key: string; text: string }
 type RequestNode = ListNode | RequestItemNode | MessageNode
+type ViewState = 'ready' | 'noRepository' | 'noForge' | 'signedOut' | 'cannotList'
 
 const refSchema = z.object({ root: z.string(), number: z.number(), title: z.string() })
 
@@ -53,8 +56,8 @@ function refOf(node: unknown): RequestRef | null {
   return parsed.success ? parsed.data : null
 }
 
-function message(key: string, text: string, command?: vscode.Command): MessageNode {
-  return { kind: 'message', key, text, command }
+function message(key: string, text: string): MessageNode {
+  return { kind: 'message', key, text }
 }
 
 // The open requests of the active repository's forge that concern the signed-in user, in three
@@ -67,6 +70,7 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
   // Each list by repository, read once until a refresh.
   private loaded = new Map<string, Promise<RequestNode[]>>()
   private root: string | null = null
+  // When the oldest list in the cache was read.
   private loadedAt = Date.now()
   private readonly overviews: RequestOverviewPanels
 
@@ -122,12 +126,9 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
     this.change.fire(undefined)
   }
 
-  getChildren(node?: RequestNode): RequestNode[] | Promise<RequestNode[]> {
+  async getChildren(node?: RequestNode): Promise<RequestNode[]> {
     if (!node) {
-      const model = this.env().registry.activeModel
-      this.root = model?.root ?? null
-      this.tree.message = model ? undefined : 'Open a jj repository to see its requests.'
-      return model ? LISTS.map((list) => ({ kind: 'list', root: model.root, ...list })) : []
+      return this.lists()
     }
     if (node.kind !== 'list') {
       return []
@@ -135,39 +136,53 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
     const key = `${node.root}\n${node.list}`
     let requests = this.loaded.get(key)
     if (!requests) {
-      this.loadedAt = Date.now()
+      if (this.loaded.size === 0) {
+        this.loadedAt = Date.now()
+      }
       requests = this.load(node.root, node.list)
       this.loaded.set(key, requests)
     }
     return requests
   }
 
-  private async load(root: string, list: RequestList): Promise<RequestNode[]> {
+  private async lists(): Promise<RequestNode[]> {
+    const model = this.env().registry.activeModel
+    this.root = model?.root ?? null
+    const state = model ? await this.stateOf(model.root) : 'noRepository'
+    void vscode.commands.executeCommand('setContext', STATE_CONTEXT, state)
+    return model && state === 'ready'
+      ? LISTS.map((list) => ({ kind: 'list', root: model.root, ...list }))
+      : []
+  }
+
+  private async stateOf(root: string): Promise<ViewState> {
     const env = this.env()
     const model = env.registry.modelFor(root)
     if (!model) {
-      return []
+      return 'noRepository'
     }
-    if (!(await env.forge.target(model))) {
-      return [message(list, 'This repository has no GitHub or GitLab remote.')]
+    if (!(await env.forge.target(model).catch(() => null))) {
+      return 'noForge'
     }
-    const client = await env.forge.client(model, false)
+    const client = await env.forge.client(model, false).catch(() => null)
     if (!client) {
-      return [
-        message(list, 'Sign in to see your requests.', {
-          command: 'ukemi.requests.signIn',
-          title: 'Sign In',
-        }),
-      ]
+      return 'signedOut'
     }
-    if (!client.listMyRequests) {
-      return [message(list, 'This server cannot list requests.')]
+    return client.listMyRequests ? 'ready' : 'cannotList'
+  }
+
+  private async load(root: string, list: RequestList): Promise<RequestNode[]> {
+    const env = this.env()
+    const model = env.registry.modelFor(root)
+    const client = model ? await env.forge.client(model, false).catch(() => null) : null
+    if (!model || !client?.listMyRequests) {
+      return []
     }
     try {
       const requests = await client.listMyRequests(list, LISTED_REQUESTS)
       return requests.length > 0
         ? requests.map((request) => ({ kind: 'request', list, root: model.root, request }))
-        : [message(list, 'None.')]
+        : [message(list, 'No requests.')]
     } catch (error: unknown) {
       return [message(list, `Could not load: ${errorMessage(error)}`)]
     }
@@ -188,7 +203,6 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
     if (node.kind === 'message') {
       const item = new vscode.TreeItem(node.text)
       item.id = `message:${node.key}`
-      item.command = node.command
       return item
     }
     return this.requestItem(node)

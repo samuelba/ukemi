@@ -131,8 +131,14 @@ async function forgeRequestStates(
   model: RepoModel,
   numbers: readonly number[],
 ): Promise<ReadonlyMap<number, CleanupRequestState>> {
-  const client = await env.forge.client(model, false)
-  return client?.requestStates ? client.requestStates(numbers) : new Map()
+  const client = await env.forge.client(model, false).catch(() => null)
+  if (!client?.requestStates) {
+    return new Map()
+  }
+  return client.requestStates(numbers).catch((error: unknown) => {
+    env.logger.warn(`cleanup: could not read the states of the requests: ${errorMessage(error)}`)
+    return new Map()
+  })
 }
 
 async function postSnapshot(

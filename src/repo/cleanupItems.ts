@@ -109,6 +109,10 @@ function requestRemoteDetail(requests: readonly CleanupRemoteRequest[]): string 
   if (requests.length === 0) {
     return 'No requests checked out from it.'
   }
+  if (requests.every((request) => request.state === 'unknown')) {
+    const numbers = requests.map((request) => `#${request.number}`).join(', ')
+    return `${numbers}: state unknown. Sign in to GitHub or GitLab, or check your connection, to see whether they are merged.`
+  }
   return requests.map((request) => `#${request.number} ${request.state}`).join(', ')
 }
 

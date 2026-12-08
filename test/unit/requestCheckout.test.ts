@@ -218,7 +218,8 @@ describe('classifyRequestRemotes', () => {
       new Map(),
     )
 
-    expect(item).toMatchObject({ checked: false, detail: '#1 unknown' })
+    expect(item?.checked).toBe(false)
+    expect(item?.detail).toMatch(/^#1: state unknown\. Sign in to GitHub or GitLab/)
   })
 
   test("treats a remote of the same name with another URL as not Ukemi's", () => {
