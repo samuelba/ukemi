@@ -45,6 +45,11 @@ function sideUri(root: string, side: FileSide): vscode.Uri {
 
 const diffQuerySchema = z.object({ root: z.string(), commitId: z.string(), path: z.string() })
 
+// The commit and path a revision document shows.
+export function revisionOf(uri: vscode.Uri): DiffQuery | null {
+  return uri.scheme === DIFF_SCHEME ? parseQuery(uri) : null
+}
+
 function parseQuery(uri: vscode.Uri): DiffQuery | null {
   try {
     const result = diffQuerySchema.safeParse(JSON.parse(uri.query))
@@ -214,6 +219,24 @@ export async function openRangeDiff(
     title,
     changesResources(model.root, rangeDiffEntries(fromCommitId, toCommitId, files)),
   )
+}
+
+export async function openRangeFileDiff(
+  model: RepoModel,
+  fromCommitId: string,
+  toCommitId: string,
+  file: ChangedFile,
+  label: string,
+) {
+  const [entry] = rangeDiffEntries(fromCommitId, toCommitId, [file])
+  const left = entry?.left ? sideUri(model.root, entry.left) : undefined
+  const right = entry?.right ? sideUri(model.root, entry.right) : undefined
+  if (left && right) {
+    const title = `${basename(file.path)} (${label})`
+    await vscode.commands.executeCommand('vscode.diff', left, right, title, { preview: true })
+  } else if (left ?? right) {
+    await vscode.commands.executeCommand('vscode.open', left ?? right, { preview: true })
+  }
 }
 
 export async function openFileAtRevision(model: RepoModel, commit: CommitView, path: string) {

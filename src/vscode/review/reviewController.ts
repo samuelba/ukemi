@@ -5,36 +5,67 @@ import type { CommandEnv, Handler } from '../../app/commands/context'
 import { commitView } from '../../app/commitView'
 import { Debouncer } from '../../app/debouncer'
 import type { Disposable } from '../../app/events'
+import {
+  commentRanges,
+  discardReview,
+  forgeAction,
+  newThreadAt,
+  pendingLabel,
+  settleDrafts,
+  submitReview,
+} from '../../app/review/reviewDrafts'
 import { endReview, fetchReviewHead, movedHead } from '../../app/review/reviewFlow'
 import {
   anchorThreads,
+  draftCount,
+  isDraftThread,
   loadReview,
+  loadReviewThreads,
   requestCommits,
   reviewTargetSchema,
   type LoadedReview,
   type ReviewTarget,
   type ThreadAnchor,
 } from '../../app/review/reviewSession'
-import type { PickItem } from '../../app/ui'
-import type { ReviewComment, ReviewThread } from '../../forge/types'
+import {
+  forgeViewStates,
+  localViewStates,
+  requestFileAt,
+  unviewedFiles,
+  viewedCount,
+  ViewedStore,
+  type ViewState,
+} from '../../app/review/viewedFiles'
+import { confirm, type PickItem } from '../../app/ui'
+import type { DiffSide, ForgeClient, PendingReviewApi, ReviewThread } from '../../forge/types'
 import type { RepoModel } from '../../repo/repoModel'
 import { errorMessage } from '../../util/logger'
 import { mapLimited } from '../../util/mapLimited'
-import { openRangeDiff, revisionUri } from '../diff'
+import { openRangeDiff, openRangeFileDiff, revisionOf, revisionUri } from '../diff'
+import type { ReviewFiles, ReviewFilesSource } from './reviewFilesView'
+import { ReviewNote, threadContext, threadLabel } from './reviewNote'
 
 export const REVIEW_CONTROLLER_ID = 'ukemi-review'
 const REVIEWING_CONTEXT = 'ukemi.reviewing'
+// The view state of the request's file in the active editor; unset for any other editor.
+const ACTIVE_FILE_CONTEXT = 'ukemi.review.activeFile'
 const STATE_KEY = 'ukemi.review'
 const HEAD_CHECK_MS = 5 * 60_000
 const DISK_SYNC_DELAY_MS = 500
 const DISK_SYNC_MAX_WAIT_MS = 3000
 const FILE_READS_AT_ONCE = 8
 const FETCH_AND_REFRESH = 'Fetch and Refresh'
+const SHOW_ALL = 'Show All Changes'
 
 interface Session {
   model: RepoModel
   target: ReviewTarget
   review: LoadedReview
+  // The signed-in user's pending review. Null when the forge or its client cannot write one.
+  api: PendingReviewApi | null
+  viewStates: Map<string, ViewState>
+  // GitHub keeps the viewed marks itself; for other forges Ukemi keeps them.
+  viewsOnForge: boolean
   threads: vscode.CommentThread[]
   // Right-side threads shown on the file on disk too, while it matches the request's head.
   diskThreads: Map<string, vscode.CommentThread[]>
@@ -50,26 +81,6 @@ interface MenuItem extends PickItem {
   run: () => Promise<void>
 }
 
-function threadLabel(thread: ReviewThread): string | undefined {
-  const parts = [
-    ...(thread.line === null ? ['File'] : []),
-    ...(thread.isOutdated ? ['Outdated'] : []),
-    ...(thread.isResolved ? ['Resolved'] : []),
-  ]
-  return parts.length > 0 ? parts.join(' · ') : undefined
-}
-
-// The body is markdown from the forge: it renders without commands or HTML.
-function toComment(comment: ReviewComment): vscode.Comment {
-  const timestamp = new Date(comment.createdAt)
-  return {
-    body: new vscode.MarkdownString(comment.body),
-    mode: vscode.CommentMode.Preview,
-    author: { name: comment.author ?? 'ghost' },
-    ...(Number.isNaN(timestamp.getTime()) ? {} : { timestamp }),
-  }
-}
-
 function firstLine(text: string): string {
   return text.split('\n')[0]?.trim() || '(no description)'
 }
@@ -81,6 +92,31 @@ function diskPath(root: string, path: string): string | null {
   return inside && !inside.startsWith('..') && !isAbsolute(inside) ? full : null
 }
 
+// The forge path of a file on disk, when it is inside the repository.
+function repoPath(root: string, file: string): string | null {
+  const inside = relative(root, file)
+  return inside && !inside.startsWith('..') && !isAbsolute(inside)
+    ? inside.split(sep).join('/')
+    : null
+}
+
+// Ukemi's viewed marks are kept per request.
+function requestKey(model: RepoModel, target: ReviewTarget): string {
+  return target.url || `${model.root}#${target.number}`
+}
+
+// A selection of whole lines ends at the start of the line after it.
+function lastLine(range: vscode.Range): number {
+  return range.end.character === 0 && range.end.line > range.start.line
+    ? range.end.line - 1
+    : range.end.line
+}
+
+interface DiffPlace {
+  side: DiffSide
+  path: string
+}
+
 function headAnchors(session: Session): ThreadAnchor[] {
   return anchorThreads(session.review.threads, session.review).filter(
     (anchor) => anchor.commitId === session.review.headCommitId && !anchor.thread.isOutdated,
@@ -89,7 +125,7 @@ function headAnchors(session: Session): ThreadAnchor[] {
 
 // Shows a checked-out request: its full diff, its review threads in the editors, and a status bar
 // entry with the review's actions. One review at a time, kept across reloads of the window.
-export class ReviewController implements vscode.Disposable {
+export class ReviewController implements vscode.Disposable, ReviewFilesSource {
   private readonly comments = vscode.comments.createCommentController(
     REVIEW_CONTROLLER_ID,
     'Pull Request Review',
@@ -104,17 +140,33 @@ export class ReviewController implements vscode.Disposable {
   private readonly diskSync = new Debouncer(() => void this.syncAllDisk())
   private pendingRestore: Disposable | null = null
   private session: Session | null = null
+  private readonly threadOf = new WeakMap<vscode.CommentThread, ReviewThread>()
+  private readonly viewed: ViewedStore
+  private readonly filesChanged = new vscode.EventEmitter<void>()
+  readonly onDidChangeFiles = this.filesChanged.event
+  private readonly ranges: vscode.CommentingRangeProvider = {
+    provideCommentingRanges: (document) =>
+      this.guard('find the lines to comment on', () => this.commentingRanges(document)),
+  }
 
   constructor(
     private readonly env: () => CommandEnv,
     private readonly state: vscode.Memento,
   ) {
+    this.viewed = new ViewedStore(state)
     this.item.name = 'Ukemi Review'
     this.item.command = 'ukemi.review.menu'
+    this.comments.options = {
+      prompt: 'Comment on these lines',
+      placeHolder: 'Markdown. The comment stays a draft until you submit the review.',
+    }
+    this.refreshRanges()
     this.subscriptions = [
       vscode.workspace.onDidSaveTextDocument((document) => {
         void this.guard('sync a reviewed file', () => this.syncDisk(document.uri))
       }),
+      vscode.window.onDidChangeActiveTextEditor(() => this.updateActiveFile()),
+      this.onDidChangeFiles(() => this.updateActiveFile()),
     ]
     this.timer = setInterval(
       () => void this.guard('check the head', () => this.checkHead()),
@@ -126,7 +178,7 @@ export class ReviewController implements vscode.Disposable {
     this.cancelRestore()
     this.clear()
     if (await this.open(model, target)) {
-      await this.showChanges()
+      await this.showChanges(false)
     }
   }
 
@@ -157,11 +209,26 @@ export class ReviewController implements vscode.Disposable {
   commands(): Record<string, Handler> {
     return {
       'ukemi.review.menu': () => this.menu(),
-      'ukemi.review.showChanges': () => this.showChanges(),
+      'ukemi.review.showChanges': () => this.showChanges(false),
+      'ukemi.review.showAllChanges': () => this.showChanges(true),
+      'ukemi.review.openFile': (path) => this.openFile(path as string),
+      'ukemi.review.markViewed': (resource) => this.markInEditor(resource, true),
+      'ukemi.review.markNotViewed': (resource) => this.markInEditor(resource, false),
       'ukemi.review.showCommits': () => this.showCommits(),
       'ukemi.review.refresh': () => this.refresh(),
       'ukemi.review.openOnForge': () => this.openOnForge(),
       'ukemi.review.end': () => this.end(),
+      'ukemi.review.submit': () => this.submit(),
+      'ukemi.review.discard': () => this.discard(),
+      'ukemi.review.addComment': (reply) => this.addComment(reply as vscode.CommentReply),
+      'ukemi.review.editComment': (note) => this.editComment(note as ReviewNote),
+      'ukemi.review.saveComment': (note) => this.saveComment(note as ReviewNote),
+      'ukemi.review.cancelEdit': (note) => this.cancelEdit(note as ReviewNote),
+      'ukemi.review.deleteComment': (note) => this.deleteComment(note as ReviewNote),
+      'ukemi.review.resolveThread': (thread) =>
+        this.setResolved(thread as vscode.CommentThread, true),
+      'ukemi.review.unresolveThread': (thread) =>
+        this.setResolved(thread as vscode.CommentThread, false),
     }
   }
 
@@ -172,6 +239,11 @@ export class ReviewController implements vscode.Disposable {
       this.env().logger.warn(`review: could not ${what}: ${errorMessage(error)}`)
       return undefined
     }
+  }
+
+  // Setting the provider again makes VS Code ask for the ranges of the open editors again.
+  private refreshRanges(): void {
+    this.comments.commentingRangeProvider = this.ranges
   }
 
   private cancelRestore(): void {
@@ -185,11 +257,17 @@ export class ReviewController implements vscode.Disposable {
       await this.state.update(STATE_KEY, undefined)
       return false
     }
+    const client = await this.client(model)
+    const viewsOnForge = !!client?.viewedFiles && !!client.setFileViewed
+    const viewStates = await this.loadViewStates(client, model, target, review)
     this.clear()
     const session: Session = {
       model,
       target,
       review,
+      api: client?.pendingReview?.(target.number) ?? null,
+      viewStates,
+      viewsOnForge,
       threads: [],
       diskThreads: new Map(),
       headFiles: new Map(),
@@ -204,17 +282,179 @@ export class ReviewController implements vscode.Disposable {
     void this.state.update(STATE_KEY, { root: model.root, target })
     void vscode.commands.executeCommand('setContext', REVIEWING_CONTEXT, true)
     await this.render(session)
+    this.filesChanged.fire()
     void this.guard('check the head', () => this.checkHead())
     return this.session === session
   }
 
+  private async loadViewStates(
+    client: ForgeClient | null,
+    model: RepoModel,
+    target: ReviewTarget,
+    review: LoadedReview,
+  ): Promise<Map<string, ViewState>> {
+    if (!client?.viewedFiles || !client.setFileViewed) {
+      return localViewStates(
+        review.files,
+        review.hunks,
+        this.viewed.marks(requestKey(model, target)),
+      )
+    }
+    try {
+      return forgeViewStates(review.files, await client.viewedFiles(target.number))
+    } catch (error: unknown) {
+      void this.env().ui.warn(
+        `Ukemi: could not load which files of #${target.number} you viewed: ${errorMessage(error)}`,
+      )
+      return forgeViewStates(review.files, new Map())
+    }
+  }
+
+  reviewFiles(): ReviewFiles | null {
+    const session = this.session
+    if (!session) {
+      return null
+    }
+    return {
+      root: session.model.root,
+      entries: session.review.files.map((file) => ({
+        file,
+        state: session.viewStates.get(file.path) ?? 'unviewed',
+      })),
+    }
+  }
+
+  // Shows the marks at once and takes them back when the forge refuses them.
+  async setViewed(paths: readonly string[], isViewed: boolean): Promise<void> {
+    const session = this.session
+    if (!session) {
+      return
+    }
+    const previous = session.viewStates
+    session.viewStates = new Map(previous)
+    paths.forEach((path) => session.viewStates.set(path, isViewed ? 'viewed' : 'unviewed'))
+    this.viewsChanged(session)
+    try {
+      await this.saveViewed(session, paths, isViewed)
+    } catch (error: unknown) {
+      if (this.session === session) {
+        session.viewStates = previous
+        this.viewsChanged(session)
+      }
+      void this.env().ui.error(`Ukemi: could not mark the file as viewed: ${errorMessage(error)}`)
+    }
+  }
+
+  private async saveViewed(
+    session: Session,
+    paths: readonly string[],
+    isViewed: boolean,
+  ): Promise<void> {
+    const { model, target, review } = session
+    if (!session.viewsOnForge) {
+      const changes = paths.map((path) => [
+        path,
+        isViewed ? (review.hunks.get(path)?.fingerprint ?? '') : null,
+      ])
+      await this.viewed.set(requestKey(model, target), Object.fromEntries(changes))
+      return
+    }
+    const client = await this.client(model)
+    if (!client?.setFileViewed) {
+      throw new Error('sign in to the forge first')
+    }
+    for (const path of paths) {
+      await client.setFileViewed(target.number, path, isViewed)
+    }
+  }
+
+  // The request's file a document shows: a revision of its head or fork point, or the file on disk.
+  private requestPathOf(session: Session, uri: vscode.Uri): string | null {
+    const { model, review } = session
+    const revision = revisionOf(uri)
+    const path = revision
+      ? revision.root === model.root &&
+        (revision.commitId === review.headCommitId || revision.commitId === review.forkPointId)
+        ? revision.path
+        : null
+      : uri.scheme === 'file'
+        ? repoPath(model.root, uri.fsPath)
+        : null
+    return path ? (requestFileAt(review.files, path)?.path ?? null) : null
+  }
+
+  // The editor title passes the editor's resource; inside the multi-file diff that is the whole
+  // diff, so the focused file's editor tells which file it is.
+  private fileInEditor(session: Session, resource?: unknown): string | null {
+    const uris = [
+      resource instanceof vscode.Uri ? resource : undefined,
+      vscode.window.activeTextEditor?.document.uri,
+    ]
+    for (const uri of uris) {
+      const path = uri ? this.requestPathOf(session, uri) : null
+      if (path) {
+        return path
+      }
+    }
+    return null
+  }
+
+  private updateActiveFile(): void {
+    const session = this.session
+    const path = session ? this.fileInEditor(session) : null
+    const state = session && path ? (session.viewStates.get(path) ?? 'unviewed') : undefined
+    void vscode.commands.executeCommand('setContext', ACTIVE_FILE_CONTEXT, state)
+  }
+
+  private async markInEditor(resource: unknown, isViewed: boolean): Promise<void> {
+    const session = this.session
+    const path = session ? this.fileInEditor(session, resource) : null
+    if (!path) {
+      void this.env().ui.info('Ukemi: open a file of the request under review to mark it.')
+      return
+    }
+    await this.setViewed([path], isViewed)
+  }
+
+  private viewsChanged(session: Session): void {
+    this.filesChanged.fire()
+    this.updateItem(session)
+  }
+
+  private async openFile(path: string): Promise<void> {
+    const session = this.session
+    const file = session?.review.files.find((changed) => changed.path === path)
+    if (!session || !file) {
+      return
+    }
+    const { review, target } = session
+    await openRangeFileDiff(
+      session.model,
+      review.forkPointId,
+      review.headCommitId,
+      file,
+      `#${target.number}`,
+    )
+  }
+
+  private client(model: RepoModel): Promise<ForgeClient | null> {
+    return this.env()
+      .forge.client(model, false)
+      .catch(() => null)
+  }
+
   private async load(model: RepoModel, target: ReviewTarget): Promise<LoadedReview | undefined> {
     const env = this.env()
-    const client = await env.forge.client(model, false).catch(() => null)
+    const client = await this.client(model)
     try {
       const review = await env.ui.progress(`Loading #${target.number}`, () =>
         loadReview(model.repo, client, target),
       )
+      if (review.diffError) {
+        void env.ui.warn(
+          `Ukemi: could not read the diff of #${target.number}, so it takes no new comments: ${review.diffError}`,
+        )
+      }
       if (review.threadsError) {
         void env.ui.warn(
           `Ukemi: could not load the review comments of #${target.number}: ${review.threadsError}`,
@@ -231,16 +471,22 @@ export class ReviewController implements vscode.Disposable {
     }
   }
 
-  private createThread(uri: vscode.Uri, anchor: ThreadAnchor): vscode.CommentThread {
+  private createThread(
+    session: Session,
+    uri: vscode.Uri,
+    anchor: ThreadAnchor,
+  ): vscode.CommentThread {
     const { thread } = anchor
     const created = this.comments.createCommentThread(
       uri,
       new vscode.Range(anchor.startLine, 0, anchor.endLine, 0),
-      thread.comments.map(toComment),
+      [],
     )
-    created.canReply = false
+    created.comments = thread.comments.map((comment) => new ReviewNote(comment, created))
+    created.canReply = session.api !== null && !isDraftThread(thread)
     created.label = threadLabel(thread)
-    created.contextValue = thread.isResolved ? 'resolved' : 'unresolved'
+    created.contextValue = threadContext(thread, session.api !== null)
+    this.threadOf.set(created, thread)
     created.state = thread.isResolved
       ? vscode.CommentThreadState.Resolved
       : vscode.CommentThreadState.Unresolved
@@ -259,7 +505,11 @@ export class ReviewController implements vscode.Disposable {
     const review = session.review
     this.disposeThreads(session)
     session.threads = anchorThreads(review.threads, review).map((anchor) =>
-      this.createThread(revisionUri(session.model.root, anchor.commitId, anchor.path), anchor),
+      this.createThread(
+        session,
+        revisionUri(session.model.root, anchor.commitId, anchor.path),
+        anchor,
+      ),
     )
     this.updateItem(session)
     await this.syncAllDisk()
@@ -304,7 +554,7 @@ export class ReviewController implements vscode.Disposable {
       const anchors = headAnchors(session).filter((anchor) => anchor.path === path)
       session.diskThreads.set(
         path,
-        anchors.map((anchor) => this.createThread(uri, anchor)),
+        anchors.map((anchor) => this.createThread(session, uri, anchor)),
       )
     }
   }
@@ -316,6 +566,9 @@ export class ReviewController implements vscode.Disposable {
     }
     const paths = [...new Set(headAnchors(session).map((anchor) => anchor.path))]
     await mapLimited(paths, FILE_READS_AT_ONCE, (path) => this.syncDiskPath(session, path))
+    if (this.session === session) {
+      this.refreshRanges()
+    }
   }
 
   private async syncDisk(uri: vscode.Uri): Promise<void> {
@@ -323,19 +576,23 @@ export class ReviewController implements vscode.Disposable {
     if (!session || uri.scheme !== 'file') {
       return
     }
-    const path = relative(session.model.root, uri.fsPath).split(sep).join('/')
-    if (headAnchors(session).some((anchor) => anchor.path === path)) {
+    const path = repoPath(session.model.root, uri.fsPath)
+    if (path && headAnchors(session).some((anchor) => anchor.path === path)) {
       await this.syncDiskPath(session, path)
     }
+    this.refreshRanges()
   }
 
   private updateItem(session: Session): void {
     const { target, review } = session
     const open = review.threads.filter((thread) => !thread.isResolved).length
-    this.item.text = `$(git-pull-request) #${target.number}`
+    const drafts = draftCount(review.threads)
+    this.item.text = `$(git-pull-request) #${target.number}${drafts > 0 ? ` · ${drafts} pending` : ''}`
     this.item.tooltip = [
       `Reviewing #${target.number}: ${target.title}`,
-      `${review.files.length} files changed · ${open} open threads`,
+      `${review.files.length} files changed · ${viewedCount(session.viewStates)} viewed · ${open} open threads`,
+      ...(drafts > 0 ? [`${pendingLabel(drafts)}, not submitted yet`] : []),
+      ...(session.api ? [] : ['Read-only: sign in to the forge to comment']),
       'Click for the review actions',
     ].join('\n')
     this.item.show()
@@ -355,6 +612,8 @@ export class ReviewController implements vscode.Disposable {
       this.disposeThreads(session)
     }
     this.session = null
+    this.filesChanged.fire()
+    this.refreshRanges()
     this.item.hide()
     void this.state.update(STATE_KEY, undefined)
     void vscode.commands.executeCommand('setContext', REVIEWING_CONTEXT, false)
@@ -366,8 +625,15 @@ export class ReviewController implements vscode.Disposable {
       return
     }
     const items: MenuItem[] = [
-      { label: '$(diff-multiple) Show Changes', run: () => this.showChanges() },
+      { label: '$(diff-multiple) Show Changes', run: () => this.showChanges(false) },
+      ...(viewedCount(session.viewStates) > 0
+        ? [{ label: '$(diff-multiple) Show All Changes', run: () => this.showChanges(true) }]
+        : []),
       { label: '$(git-commit) Show Commits…', run: () => this.showCommits() },
+      ...(session.api ? [{ label: '$(check-all) Submit Review…', run: () => this.submit() }] : []),
+      ...(session.api && draftCount(session.review.threads) > 0
+        ? [{ label: '$(discard) Discard Review', run: () => this.discard() }]
+        : []),
       { label: '$(refresh) Refresh', run: () => this.refresh() },
       { label: '$(link-external) Open on Forge', run: () => this.openOnForge() },
       { label: '$(close) End Review', run: () => this.end() },
@@ -378,22 +644,36 @@ export class ReviewController implements vscode.Disposable {
     await choice?.run()
   }
 
-  private async showChanges(): Promise<void> {
+  // Leaves out the files marked viewed, unless `all`.
+  private async showChanges(all: boolean): Promise<void> {
     const session = this.session
     if (!session) {
       return
     }
     const { model, target, review } = session
+    const env = this.env()
     if (review.files.length === 0) {
-      void this.env().ui.info(`Ukemi: #${target.number} changes no files.`)
+      void env.ui.info(`Ukemi: #${target.number} changes no files.`)
       return
     }
+    const files = all ? review.files : unviewedFiles(review.files, session.viewStates)
+    if (files.length === 0) {
+      const choice = await env.ui.info(
+        `Ukemi: you viewed all ${review.files.length} files of #${target.number}.`,
+        SHOW_ALL,
+      )
+      if (choice === SHOW_ALL) {
+        await this.showChanges(true)
+      }
+      return
+    }
+    const count = files.length < review.files.length ? ` (${files.length} not viewed)` : ''
     await openRangeDiff(
       model,
-      `#${target.number}: ${target.title}`,
+      `#${target.number}: ${target.title}${count}`,
       review.forkPointId,
       review.headCommitId,
-      review.files,
+      files,
     )
   }
 
@@ -470,9 +750,20 @@ export class ReviewController implements vscode.Disposable {
     if (!review || this.session !== session) {
       return
     }
+    const viewStates = await this.loadViewStates(
+      await this.client(session.model),
+      session.model,
+      target,
+      review,
+    )
+    if (this.session !== session) {
+      return
+    }
     session.target = target
     session.review = review
+    session.viewStates = viewStates
     session.headFiles = new Map()
+    this.filesChanged.fire()
     void this.state.update(STATE_KEY, { root: session.model.root, target })
     await this.render(session)
   }
@@ -505,8 +796,213 @@ export class ReviewController implements vscode.Disposable {
     if (!session) {
       return
     }
+    const drafts = draftCount(session.review.threads)
+    if (
+      session.api &&
+      !(await settleDrafts(this.env(), session.api, session.target.number, drafts))
+    ) {
+      return
+    }
+    if (this.session !== session) {
+      return
+    }
     this.clear()
     await endReview(this.env(), session.model, session.target)
+  }
+
+  // Where a document is in the request's diff: a revision of its head or fork point, or a file
+  // on disk that still matches the head.
+  private async placeOf(session: Session, uri: vscode.Uri): Promise<DiffPlace | null> {
+    const { review, model } = session
+    const revision = revisionOf(uri)
+    if (revision) {
+      if (revision.root !== model.root) {
+        return null
+      }
+      if (revision.commitId === review.headCommitId) {
+        return { side: 'right', path: revision.path }
+      }
+      return revision.commitId === review.forkPointId ? { side: 'left', path: revision.path } : null
+    }
+    const path = uri.scheme === 'file' ? repoPath(model.root, uri.fsPath) : null
+    // Unsaved edits move the lines away from the head's.
+    const isDirty = vscode.workspace.textDocuments.some(
+      (document) => document.uri.toString() === uri.toString() && document.isDirty,
+    )
+    return path && !isDirty && (await this.matchesHead(session, path))
+      ? { side: 'right', path }
+      : null
+  }
+
+  private async commentingRanges(document: vscode.TextDocument): Promise<vscode.Range[]> {
+    const session = this.session
+    const place = session?.api ? await this.placeOf(session, document.uri) : null
+    if (!session || !place) {
+      return []
+    }
+    return commentRanges(session.review, place.side, place.path).map(
+      ([start, end]) => new vscode.Range(start - 1, 0, end - 1, 0),
+    )
+  }
+
+  private async reloadThreads(session: Session): Promise<void> {
+    const review = session.review
+    const client = await this.client(session.model)
+    const loaded = await loadReviewThreads(
+      client,
+      session.target.number,
+      session.review.headCommitId,
+    )
+    if (!this.isCurrent(session, review)) {
+      return
+    }
+    if (loaded.threadsError) {
+      void this.env().ui.warn(`Ukemi: could not reload the review comments: ${loaded.threadsError}`)
+      return
+    }
+    session.review = { ...review, ...loaded }
+    await this.render(session)
+  }
+
+  private async addComment(reply: vscode.CommentReply): Promise<void> {
+    const session = this.session
+    if (!session?.api || reply.text.trim() === '') {
+      return
+    }
+    const api = session.api
+    const env = this.env()
+    const existing = this.threadOf.get(reply.thread)
+    if (existing) {
+      const added = await forgeAction(
+        env,
+        'Add the reply',
+        () => api.reply(existing.id, reply.text),
+        reply.text,
+      )
+      if (added) {
+        await this.reloadThreads(session)
+      }
+      return
+    }
+    const thread = await this.newThread(session, reply)
+    if (
+      thread &&
+      (await forgeAction(env, 'Add the comment', () => api.addThread(thread), reply.text))
+    ) {
+      reply.thread.dispose()
+      await this.reloadThreads(session)
+    }
+  }
+
+  private async newThread(session: Session, reply: vscode.CommentReply) {
+    const env = this.env()
+    const range = reply.thread.range
+    const place = range ? await this.placeOf(session, reply.thread.uri) : null
+    const thread =
+      range && place
+        ? newThreadAt(
+            session.review,
+            place.side,
+            place.path,
+            { start: range.start.line + 1, end: lastLine(range) + 1 },
+            reply.text,
+          )
+        : null
+    if (!thread) {
+      void env.ui.warn(
+        "Ukemi: a comment goes on lines of one hunk of the request's diff, in the head or the fork point, or in a file that still matches the head.",
+      )
+      return null
+    }
+    const moved = await movedHead(await this.client(session.model), session.target).catch(
+      () => null,
+    )
+    if (moved) {
+      void env.ui.warn(
+        `Ukemi: #${session.target.number} has new commits on the forge. Refresh the review first, so the comment lands on the right lines.`,
+      )
+      return null
+    }
+    return thread
+  }
+
+  private editComment(note: ReviewNote): void {
+    if (note?.source.isDraft) {
+      note.setEditing(true)
+    }
+  }
+
+  private cancelEdit(note: ReviewNote): void {
+    note?.setEditing(false)
+  }
+
+  private async saveComment(note: ReviewNote): Promise<void> {
+    const session = this.session
+    if (!session?.api || !note?.source.isDraft) {
+      return
+    }
+    const api = session.api
+    const text = note.text
+    const saved = await forgeAction(
+      this.env(),
+      'Save the comment',
+      () => api.editDraft(note.source.id, text),
+      text,
+    )
+    if (saved) {
+      await this.reloadThreads(session)
+    }
+  }
+
+  private async deleteComment(note: ReviewNote): Promise<void> {
+    const session = this.session
+    if (!session?.api || !note?.source.isDraft) {
+      return
+    }
+    const api = session.api
+    const env = this.env()
+    const agreed = await confirm(env.ui, 'Delete this pending comment?', 'Delete')
+    if (
+      agreed &&
+      (await forgeAction(env, 'Delete the comment', () => api.deleteDraft(note.source.id)))
+    ) {
+      await this.reloadThreads(session)
+    }
+  }
+
+  private async setResolved(created: vscode.CommentThread, isResolved: boolean): Promise<void> {
+    const session = this.session
+    const thread = created ? this.threadOf.get(created) : undefined
+    if (!session?.api || !thread) {
+      return
+    }
+    const api = session.api
+    const title = isResolved ? 'Resolve the thread' : 'Unresolve the thread'
+    if (await forgeAction(this.env(), title, () => api.setResolved(thread.id, isResolved))) {
+      await this.reloadThreads(session)
+    }
+  }
+
+  private async submit(): Promise<void> {
+    const session = this.session
+    if (!session?.api) {
+      return
+    }
+    const drafts = draftCount(session.review.threads)
+    if (await submitReview(this.env(), session.api, session.target.number, drafts)) {
+      await this.reloadThreads(session)
+    }
+  }
+
+  private async discard(): Promise<void> {
+    const session = this.session
+    if (!session?.api) {
+      return
+    }
+    const drafts = draftCount(session.review.threads)
+    if (await discardReview(this.env(), session.api, session.target.number, drafts)) {
+      await this.reloadThreads(session)
+    }
   }
 
   dispose(): void {
@@ -520,5 +1016,6 @@ export class ReviewController implements vscode.Disposable {
     this.subscriptions.forEach((subscription) => subscription.dispose())
     this.comments.dispose()
     this.item.dispose()
+    this.filesChanged.dispose()
   }
 }

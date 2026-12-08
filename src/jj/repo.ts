@@ -274,6 +274,18 @@ export class JjRepo {
     return stdout
   }
 
+  async diffGitRange(fromCommitId: string, toCommitId: string): Promise<string> {
+    const { stdout } = await this.read([
+      'diff',
+      '--from',
+      fromCommitId,
+      '--to',
+      toCommitId,
+      '--git',
+    ])
+    return stdout
+  }
+
   // What one change does, as a git patch.
   async diffGit(commitId: string): Promise<string> {
     const { stdout } = await this.read(['diff', '-r', commitId, '--git'])

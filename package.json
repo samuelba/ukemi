@@ -183,6 +183,12 @@
           "icon": "$(git-commit)",
           "initialSize": 15,
           "visibility": "collapsed"
+        },
+        {
+          "id": "ukemi.reviewFiles",
+          "name": "Review Files",
+          "icon": "$(checklist)",
+          "when": "ukemi.reviewing"
         }
       ]
     },
@@ -329,6 +335,41 @@
         "icon": "$(diff-multiple)"
       },
       {
+        "command": "ukemi.review.showAllChanges",
+        "title": "Review: Show All Changes",
+        "category": "Ukemi",
+        "icon": "$(files)"
+      },
+      {
+        "command": "ukemi.review.viewAsTree",
+        "title": "Review: View Files as Tree",
+        "category": "Ukemi",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "ukemi.review.viewAsList",
+        "title": "Review: View Files as List",
+        "category": "Ukemi",
+        "icon": "$(list-flat)"
+      },
+      {
+        "command": "ukemi.review.markViewed",
+        "title": "Review: Mark File as Viewed",
+        "category": "Ukemi",
+        "icon": "$(pass)"
+      },
+      {
+        "command": "ukemi.review.markNotViewed",
+        "title": "Review: Mark File as Not Viewed",
+        "category": "Ukemi",
+        "icon": "$(pass-filled)"
+      },
+      {
+        "command": "ukemi.review.openFile",
+        "title": "Review: Open File Changes",
+        "category": "Ukemi"
+      },
+      {
         "command": "ukemi.review.showCommits",
         "title": "Review: Show Commits…",
         "category": "Ukemi",
@@ -345,6 +386,57 @@
         "title": "Review: Open on Forge",
         "category": "Ukemi",
         "icon": "$(link-external)"
+      },
+      {
+        "command": "ukemi.review.submit",
+        "title": "Review: Submit Review…",
+        "category": "Ukemi",
+        "icon": "$(check-all)"
+      },
+      {
+        "command": "ukemi.review.discard",
+        "title": "Review: Discard Review",
+        "category": "Ukemi",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "ukemi.review.addComment",
+        "title": "Add to Review",
+        "category": "Ukemi"
+      },
+      {
+        "command": "ukemi.review.editComment",
+        "title": "Edit Comment",
+        "category": "Ukemi",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "ukemi.review.deleteComment",
+        "title": "Delete Comment",
+        "category": "Ukemi",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "ukemi.review.saveComment",
+        "title": "Save",
+        "category": "Ukemi"
+      },
+      {
+        "command": "ukemi.review.cancelEdit",
+        "title": "Cancel",
+        "category": "Ukemi"
+      },
+      {
+        "command": "ukemi.review.resolveThread",
+        "title": "Resolve Thread",
+        "category": "Ukemi",
+        "icon": "$(check)"
+      },
+      {
+        "command": "ukemi.review.unresolveThread",
+        "title": "Unresolve Thread",
+        "category": "Ukemi",
+        "icon": "$(circle-large-outline)"
       },
       {
         "command": "ukemi.review.end",
@@ -1461,6 +1553,31 @@
           "command": "ukemi.openSettings",
           "group": "navigation@3",
           "when": "view == ukemi.graph && !ukemi.inCursor"
+        },
+        {
+          "command": "ukemi.review.showChanges",
+          "when": "view == ukemi.reviewFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "ukemi.review.showAllChanges",
+          "when": "view == ukemi.reviewFiles",
+          "group": "navigation@2"
+        },
+        {
+          "command": "ukemi.review.menu",
+          "when": "view == ukemi.reviewFiles",
+          "group": "navigation@3"
+        },
+        {
+          "command": "ukemi.review.viewAsTree",
+          "when": "view == ukemi.reviewFiles && config.ukemi.reviewFilesView == list",
+          "group": "navigation@0"
+        },
+        {
+          "command": "ukemi.review.viewAsList",
+          "when": "view == ukemi.reviewFiles && config.ukemi.reviewFilesView != list",
+          "group": "navigation@0"
         }
       ],
       "view/item/context": [
@@ -1798,6 +1915,59 @@
           "command": "ukemi.openFileDiff",
           "group": "navigation",
           "when": "resourceScheme == file && config.ukemi.showEditorTitleDiff"
+        },
+        {
+          "command": "ukemi.review.markViewed",
+          "group": "navigation@0",
+          "when": "ukemi.review.activeFile && ukemi.review.activeFile != viewed"
+        },
+        {
+          "command": "ukemi.review.markNotViewed",
+          "group": "navigation@0",
+          "when": "ukemi.review.activeFile == viewed"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "ukemi.review.addComment",
+          "group": "inline",
+          "when": "commentController == ukemi-review"
+        }
+      ],
+      "comments/commentThread/title": [
+        {
+          "command": "ukemi.review.resolveThread",
+          "group": "inline",
+          "when": "commentController == ukemi-review && commentThread == unresolved"
+        },
+        {
+          "command": "ukemi.review.unresolveThread",
+          "group": "inline",
+          "when": "commentController == ukemi-review && commentThread == resolved"
+        }
+      ],
+      "comments/comment/title": [
+        {
+          "command": "ukemi.review.editComment",
+          "group": "inline@1",
+          "when": "commentController == ukemi-review && comment == draft"
+        },
+        {
+          "command": "ukemi.review.deleteComment",
+          "group": "inline@2",
+          "when": "commentController == ukemi-review && comment == draft"
+        }
+      ],
+      "comments/comment/context": [
+        {
+          "command": "ukemi.review.cancelEdit",
+          "group": "inline@1",
+          "when": "commentController == ukemi-review && comment == draft"
+        },
+        {
+          "command": "ukemi.review.saveComment",
+          "group": "inline@2",
+          "when": "commentController == ukemi-review && comment == draft"
         }
       ],
       "commandPalette": [
@@ -1808,6 +1978,30 @@
         {
           "command": "ukemi.review.showChanges",
           "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.showAllChanges",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.openFile",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.viewAsTree",
+          "when": "ukemi.reviewing && config.ukemi.reviewFilesView == list"
+        },
+        {
+          "command": "ukemi.review.viewAsList",
+          "when": "ukemi.reviewing && config.ukemi.reviewFilesView != list"
+        },
+        {
+          "command": "ukemi.review.markViewed",
+          "when": "ukemi.review.activeFile && ukemi.review.activeFile != viewed"
+        },
+        {
+          "command": "ukemi.review.markNotViewed",
+          "when": "ukemi.review.activeFile == viewed"
         },
         {
           "command": "ukemi.review.showCommits",
@@ -1824,6 +2018,42 @@
         {
           "command": "ukemi.review.end",
           "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.submit",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.discard",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.addComment",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.editComment",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.deleteComment",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.saveComment",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.cancelEdit",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.resolveThread",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.unresolveThread",
+          "when": "false"
         },
         {
           "command": "ukemi.commit.new",
@@ -2560,6 +2790,19 @@
             "Files grouped by folder."
           ],
           "description": "How changed files appear under a change in the graph."
+        },
+        "ukemi.reviewFilesView": {
+          "type": "string",
+          "enum": [
+            "list",
+            "tree"
+          ],
+          "default": "tree",
+          "enumDescriptions": [
+            "One row per file.",
+            "Files grouped by folder, each folder with a checkbox for all its files."
+          ],
+          "description": "How the Review Files view shows the files of the pull or merge request under review."
         },
         "ukemi.autoFetch.enabled": {
           "scope": "resource",

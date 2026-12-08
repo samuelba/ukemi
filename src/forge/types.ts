@@ -48,6 +48,43 @@ export interface ReviewComment {
   body: string
   createdAt: string
   url: string | null
+  // Part of the signed-in user's pending review: only they see it until it is submitted.
+  isDraft: boolean
+}
+
+// A line of the request's diff. A line is on the old side, the new side or both.
+export interface DiffPoint {
+  oldLine: number | null
+  newLine: number | null
+  // Where the line falls in each file, counted on both sides. GitLab's line codes use it.
+  oldIndex: number
+  newIndex: number
+}
+
+export interface NewReviewThread {
+  path: string
+  oldPath: string
+  side: DiffSide
+  start: DiffPoint
+  end: DiffPoint
+  body: string
+}
+
+export type ReviewVerdict = 'comment' | 'approve' | 'requestChanges'
+
+// Dismissed: marked viewed, then changed on the forge since.
+export type FileViewState = 'viewed' | 'unviewed' | 'dismissed'
+
+// The signed-in user's pending review of one request. Comments stay drafts until submitted.
+export interface PendingReviewApi {
+  readonly verdicts: readonly ReviewVerdict[]
+  addThread(thread: NewReviewThread): Promise<void>
+  reply(threadId: string, body: string): Promise<void>
+  editDraft(commentId: string, body: string): Promise<void>
+  deleteDraft(commentId: string): Promise<void>
+  submit(verdict: ReviewVerdict, body: string): Promise<void>
+  discard(): Promise<void>
+  setResolved(threadId: string, isResolved: boolean): Promise<void>
 }
 
 export interface ReviewThreads {
@@ -90,6 +127,10 @@ export interface ForgeClient {
   requestStates?(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>>
   // The comment threads on the request's diff. General comments are left out.
   reviewThreads?(number: number): Promise<ReviewThreads>
+  pendingReview?(number: number): PendingReviewApi
+  // The signed-in user's viewed marks on the request's files, by path, when the forge keeps them.
+  viewedFiles?(number: number): Promise<Map<string, FileViewState>>
+  setFileViewed?(number: number, path: string, isViewed: boolean): Promise<void>
 }
 
 export type HttpFetch = (url: string, init: RequestInit) => Promise<Response>

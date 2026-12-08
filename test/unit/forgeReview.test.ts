@@ -79,10 +79,29 @@ describe('GitHub review threads', () => {
             body: 'Why?',
             createdAt: '2026-01-02T03:04:05Z',
             url: 'https://github.com/o/r/pull/7#discussion_r1',
+            isDraft: false,
           },
         ],
       },
     ])
+  })
+
+  test('marks the comments of the pending review as drafts', () => {
+    const [thread] = parseThreadsPage(
+      githubPage([
+        githubThread({
+          comments: {
+            nodes: [
+              { id: 'C1', body: 'a', createdAt: '', author: null, state: 'SUBMITTED' },
+              { id: 'C2', body: 'b', createdAt: '', author: null, state: 'PENDING' },
+            ],
+          },
+        }),
+      ]),
+      7,
+    ).threads
+
+    expect(thread?.comments.map((comment) => comment.isDraft)).toEqual([false, true])
   })
 
   test('keeps the original lines of an outdated thread and drops the lines of a file thread', () => {
@@ -214,6 +233,7 @@ describe('GitLab review threads', () => {
           body: 'Rename this',
           createdAt: '2026-01-02T03:04:05Z',
           url: `${MR_URL}#note_11`,
+          isDraft: false,
         },
       ],
     })
@@ -335,6 +355,9 @@ describe('GitLab review threads', () => {
             target_project_id: 1,
             sha: 'h2',
           }
+        }
+        if (url.includes('/draft_notes')) {
+          return []
         }
         return /[?&]page=1$/.test(url) ? full : [{ id: 'last', notes: [note()] }]
       }, urls),

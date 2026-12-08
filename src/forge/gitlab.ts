@@ -20,13 +20,17 @@ import {
   type OpenRequest,
   type RequestHead,
   type RequestLifecycle,
+  type PendingReviewApi,
   type ReviewThreads,
 } from './types'
 import {
   DISCUSSIONS_PER_PAGE,
   discussionsSchema,
+  draftNotesSchema,
+  GitlabPendingReview,
   MAX_DISCUSSION_PAGES,
   reviewThreadsOf,
+  withDrafts,
 } from './gitlabReview'
 import {
   checkoutMergeRequestSchema,
@@ -542,11 +546,35 @@ export class GitlabClient implements ForgeClient {
         break
       }
     }
+    const drafts = await this.draftNotes(number)
+    const headSha = mr.sha ?? ''
     return {
       headSha: mr.sha ?? null,
-      threads: reviewThreadsOf(discussions, mr.sha ?? '', mr.web_url),
+      threads: withDrafts(reviewThreadsOf(discussions, headSha, mr.web_url), drafts, headSha),
       isTruncated,
     }
+  }
+
+  // An instance without draft notes answers 404.
+  private async draftNotes(number: number): Promise<z.infer<typeof draftNotesSchema>> {
+    try {
+      return draftNotesSchema.parse(
+        await this.call(
+          this.projectUrl(`/merge_requests/${number}/draft_notes?per_page=${DISCUSSIONS_PER_PAGE}`),
+        ),
+      )
+    } catch (error: unknown) {
+      if (error instanceof ForgeError && error.status === 404) {
+        return []
+      }
+      throw error
+    }
+  }
+
+  pendingReview(number: number): PendingReviewApi {
+    return new GitlabPendingReview((path, init) =>
+      this.call(this.projectUrl(`/merge_requests/${number}${path}`), init),
+    )
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

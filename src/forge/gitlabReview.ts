@@ -1,5 +1,13 @@
+import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import type { ReviewThread } from './types'
+import type {
+  DiffPoint,
+  NewReviewThread,
+  PendingReviewApi,
+  ReviewComment,
+  ReviewThread,
+  ReviewVerdict,
+} from './types'
 
 export const DISCUSSIONS_PER_PAGE = 100
 export const MAX_DISCUSSION_PAGES = 10
@@ -43,14 +51,14 @@ function noteUrl(requestUrl: string, noteId: number): string {
   return `${requestUrl}#note_${noteId}`
 }
 
-// Diff threads only: a general comment on the request has no position.
-export function reviewThreadOf(
-  discussion: Discussion,
-  headSha: string,
-  requestUrl: string,
-): ReviewThread | null {
-  const notes = discussion.notes.filter((note) => !note.system)
-  const position = notes[0]?.position
+type Position = z.infer<typeof positionSchema>
+
+type PlacedThread = Pick<
+  ReviewThread,
+  'path' | 'oldPath' | 'side' | 'startLine' | 'line' | 'isOutdated'
+>
+
+function placement(position: Position | null | undefined, headSha: string): PlacedThread | null {
   const path = position?.new_path ?? position?.old_path
   if (!position || !path || position.position_type === 'image') {
     return null
@@ -61,22 +69,39 @@ export function reviewThreadOf(
   const line = isFile ? null : ((isRight ? position.new_line : position.old_line) ?? null)
   const start = position.line_range?.start
   const startLine = isFile ? null : ((isRight ? start?.new_line : start?.old_line) ?? line)
-  const resolvable = notes.filter((note) => note.resolvable)
   return {
-    id: discussion.id,
     path,
     oldPath: position.old_path ?? null,
     side: isRight ? 'right' : 'left',
     startLine,
     line,
-    isResolved: resolvable.length > 0 && resolvable.every((note) => note.resolved),
     isOutdated: !!position.head_sha && !!headSha && position.head_sha !== headSha,
+  }
+}
+
+// Diff threads only: a general comment on the request has no position.
+export function reviewThreadOf(
+  discussion: Discussion,
+  headSha: string,
+  requestUrl: string,
+): ReviewThread | null {
+  const notes = discussion.notes.filter((note) => !note.system)
+  const placed = placement(notes[0]?.position, headSha)
+  if (!placed) {
+    return null
+  }
+  const resolvable = notes.filter((note) => note.resolvable)
+  return {
+    id: discussion.id,
+    ...placed,
+    isResolved: resolvable.length > 0 && resolvable.every((note) => note.resolved),
     comments: notes.map((note) => ({
       id: String(note.id),
       author: note.author?.username ?? null,
       body: note.body,
       createdAt: note.created_at,
       url: noteUrl(requestUrl, note.id),
+      isDraft: false,
     })),
   }
 }
@@ -90,4 +115,191 @@ export function reviewThreadsOf(
     const thread = reviewThreadOf(discussion, headSha, requestUrl)
     return thread ? [thread] : []
   })
+}
+
+const draftNoteSchema = z.object({
+  id: z.number(),
+  note: z.string(),
+  discussion_id: z.string().nullish(),
+  position: positionSchema.nullish(),
+})
+
+export const draftNotesSchema = z.array(draftNoteSchema)
+
+type DraftNote = z.infer<typeof draftNoteSchema>
+
+export const DRAFT_THREAD_PREFIX = 'draft-'
+
+function draftComment(draft: DraftNote): ReviewComment {
+  return {
+    id: String(draft.id),
+    author: null,
+    body: draft.note,
+    createdAt: '',
+    url: null,
+    isDraft: true,
+  }
+}
+
+// A draft reply joins its thread. A draft with a position of its own is a thread until published.
+export function withDrafts(
+  threads: readonly ReviewThread[],
+  drafts: readonly DraftNote[],
+  headSha: string,
+): ReviewThread[] {
+  const replies = new Map<string, ReviewComment[]>()
+  const started: ReviewThread[] = []
+  for (const draft of drafts) {
+    if (draft.discussion_id) {
+      replies.set(draft.discussion_id, [
+        ...(replies.get(draft.discussion_id) ?? []),
+        draftComment(draft),
+      ])
+      continue
+    }
+    const placed = placement(draft.position, headSha)
+    if (placed) {
+      started.push({
+        id: `${DRAFT_THREAD_PREFIX}${draft.id}`,
+        ...placed,
+        isResolved: false,
+        comments: [draftComment(draft)],
+      })
+    }
+  }
+  return [
+    ...threads.map((thread) => {
+      const added = replies.get(thread.id)
+      return added ? { ...thread, comments: [...thread.comments, ...added] } : thread
+    }),
+    ...started,
+  ]
+}
+
+const diffRefsSchema = z.object({
+  diff_refs: z
+    .object({ base_sha: z.string(), head_sha: z.string(), start_sha: z.string() })
+    .nullish(),
+})
+
+function lineCode(path: string, point: DiffPoint): string {
+  const hash = createHash('sha1').update(path).digest('hex')
+  return `${hash}_${point.oldIndex}_${point.newIndex}`
+}
+
+function pointLines(point: DiffPoint): { old_line?: number; new_line?: number } {
+  return {
+    ...(point.oldLine === null ? {} : { old_line: point.oldLine }),
+    ...(point.newLine === null ? {} : { new_line: point.newLine }),
+  }
+}
+
+function rangePoint(path: string, point: DiffPoint) {
+  return {
+    line_code: lineCode(path, point),
+    type: point.oldLine === null ? 'new' : 'old',
+    ...pointLines(point),
+  }
+}
+
+// A line on both sides of the diff carries both numbers, or GitLab places the note nowhere.
+export function gitlabPosition(
+  thread: NewReviewThread,
+  refs: { base_sha: string; head_sha: string; start_sha: string },
+): Record<string, unknown> {
+  const isMultiLine = thread.start !== thread.end
+  return {
+    position_type: 'text',
+    base_sha: refs.base_sha,
+    start_sha: refs.start_sha,
+    head_sha: refs.head_sha,
+    old_path: thread.oldPath,
+    new_path: thread.path,
+    ...pointLines(thread.end),
+    ...(isMultiLine
+      ? {
+          line_range: {
+            start: rangePoint(thread.path, thread.start),
+            end: rangePoint(thread.path, thread.end),
+          },
+        }
+      : {}),
+  }
+}
+
+// Calls the API of one merge request: the path is relative to it.
+export type GitlabRequestCall = (path: string, init?: RequestInit) => Promise<unknown>
+
+function jsonBody(method: string, body: unknown): RequestInit {
+  return { method, body: JSON.stringify(body) }
+}
+
+// GitLab keeps a user's draft notes on the merge request. Submitting publishes them all.
+export class GitlabPendingReview implements PendingReviewApi {
+  readonly verdicts: readonly ReviewVerdict[] = ['comment', 'approve']
+
+  constructor(private readonly call: GitlabRequestCall) {}
+
+  private async drafts(): Promise<DraftNote[]> {
+    return draftNotesSchema.parse(await this.call(`/draft_notes?per_page=${DISCUSSIONS_PER_PAGE}`))
+  }
+
+  async addThread(thread: NewReviewThread): Promise<void> {
+    const refs = diffRefsSchema.parse(await this.call('')).diff_refs
+    if (!refs) {
+      throw new Error('GitLab has not computed the diff of this merge request yet')
+    }
+    await this.call(
+      '/draft_notes',
+      jsonBody('POST', { note: thread.body, position: gitlabPosition(thread, refs) }),
+    )
+  }
+
+  async reply(threadId: string, body: string): Promise<void> {
+    await this.call(
+      '/draft_notes',
+      jsonBody('POST', { note: body, in_reply_to_discussion_id: threadId }),
+    )
+  }
+
+  async editDraft(commentId: string, body: string): Promise<void> {
+    await this.call(
+      `/draft_notes/${encodeURIComponent(commentId)}`,
+      jsonBody('PUT', { note: body }),
+    )
+  }
+
+  async deleteDraft(commentId: string): Promise<void> {
+    await this.call(`/draft_notes/${encodeURIComponent(commentId)}`, { method: 'DELETE' })
+  }
+
+  async submit(verdict: ReviewVerdict, body: string): Promise<void> {
+    const drafts = await this.drafts()
+    const hasBody = body.trim() !== ''
+    if (drafts.length === 0 && !hasBody && verdict !== 'approve') {
+      throw new Error('the review has no comments to submit')
+    }
+    // Approving first: a refused approval leaves the drafts and the summary unsent.
+    if (verdict === 'approve') {
+      await this.call('/approve', { method: 'POST' })
+    }
+    if (drafts.length > 0) {
+      await this.call('/draft_notes/bulk_publish', { method: 'POST' })
+    }
+    if (hasBody) {
+      await this.call('/notes', jsonBody('POST', { body }))
+    }
+  }
+
+  async discard(): Promise<void> {
+    for (const draft of await this.drafts()) {
+      await this.deleteDraft(String(draft.id))
+    }
+  }
+
+  async setResolved(threadId: string, isResolved: boolean): Promise<void> {
+    await this.call(`/discussions/${encodeURIComponent(threadId)}?resolved=${isResolved}`, {
+      method: 'PUT',
+    })
+  }
 }

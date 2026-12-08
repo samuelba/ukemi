@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { ChangedFile, Commit } from '../../shared/model'
-import { anchorThreads, previousChange } from '../../src/app/review/reviewSession'
+import { anchorThreads, loadReview, previousChange } from '../../src/app/review/reviewSession'
+import type { JjRepo } from '../../src/jj/repo'
 import type { ReviewThread } from '../../src/forge/types'
 
 function thread(overrides: Partial<ReviewThread> = {}): ReviewThread {
@@ -58,6 +59,35 @@ describe('anchorThreads', () => {
       [0, 0],
       [2, 2],
     ])
+  })
+})
+
+describe('loadReview', () => {
+  test('loads the review without its hunks when the diff cannot be read', async () => {
+    const repo = {
+      commitIds: async (revset: string) => [revset.startsWith('fork_point') ? 'fork' : 'head'],
+      diffFiles: async () => [],
+      diffGitRange: async () => {
+        throw new Error('output too large')
+      },
+    } as unknown as JjRepo
+    const target = {
+      number: 7,
+      title: 't',
+      url: '',
+      headSha: 'head',
+      headBranch: 'feat',
+      baseBranch: 'main',
+      headRemote: 'origin',
+      baseRemote: 'origin',
+      previous: null,
+      reviewChangeId: null,
+    }
+
+    const loaded = await loadReview(repo, null, target)
+
+    expect(loaded).toMatchObject({ forkPointId: 'fork', diffError: 'output too large' })
+    expect(loaded.hunks.size).toBe(0)
   })
 })
 

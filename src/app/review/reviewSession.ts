@@ -4,6 +4,7 @@ import type { ForgeClient, ReviewThread } from '../../forge/types'
 import type { JjRepo } from '../../jj/repo'
 import { bookmarkRevision } from '../../jj/revsets'
 import { errorMessage } from '../../util/logger'
+import { parseGitDiff, type FileHunks } from './diffHunks'
 
 // The change the working copy was on before a checkout. An empty change without a description
 // is gone once jj moves away from it, so its parents are kept to start a new one there.
@@ -36,6 +37,10 @@ export interface LoadedReview {
   // Where the request's branch left its base: the forges diff and comment against it.
   forkPointId: string
   files: ChangedFile[]
+  // The hunks of each changed file, by its path at the head. Comments go on their lines.
+  hunks: Map<string, FileHunks>
+  // Why the diff could not be read: the review then takes no new comments.
+  diffError: string | null
   threads: ReviewThread[]
   threadsError: string | null
   // The forge has more threads or comments than were read.
@@ -76,15 +81,19 @@ export async function loadReview(
   if (!forkPointId) {
     throw new Error('the request has no history in common with its target branch')
   }
-  const [files, threads] = await Promise.all([
+  const [files, diff, threads] = await Promise.all([
     repo.diffFiles(forkPointId, headCommitId),
-    loadThreads(client, target.number, headCommitId),
+    repo.diffGitRange(forkPointId, headCommitId).then(
+      (text) => ({ hunks: parseGitDiff(text), diffError: null }),
+      (error: unknown) => ({ hunks: new Map<string, FileHunks>(), diffError: errorMessage(error) }),
+    ),
+    loadReviewThreads(client, target.number, headCommitId),
   ])
-  return { headCommitId, forkPointId, files, ...threads }
+  return { headCommitId, forkPointId, files, ...diff, ...threads }
 }
 
 // Threads the forge places against another head than the reviewed one count as outdated.
-async function loadThreads(
+export async function loadReviewThreads(
   client: ForgeClient | null,
   number: number,
   headCommitId: string,
@@ -134,4 +143,16 @@ export function anchorThreads(
 // The commits of the request, newest first.
 export function requestCommits(repo: JjRepo, review: LoadedReview): Promise<Commit[]> {
   return repo.log(`${review.forkPointId}..${review.headCommitId}`)
+}
+
+export function draftCount(threads: readonly ReviewThread[]): number {
+  return threads.reduce(
+    (count, thread) => count + thread.comments.filter((comment) => comment.isDraft).length,
+    0,
+  )
+}
+
+// A thread of drafts only is not on the forge until the review is submitted.
+export function isDraftThread(thread: ReviewThread): boolean {
+  return thread.comments.length > 0 && thread.comments.every((comment) => comment.isDraft)
 }

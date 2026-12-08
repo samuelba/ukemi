@@ -19,18 +19,32 @@ import {
   ForgeError,
   requestJson,
   type CreateRequestInput,
+  type FileViewState,
   type ForgeClient,
   type HttpFetch,
   type MergeMethod,
   type MergeOutcome,
   type NativeStackResult,
   type OpenRequest,
+  type PendingReviewApi,
   type RequestHead,
   type RequestLifecycle,
   type ReviewThread,
   type ReviewThreads,
 } from './types'
-import { MAX_THREAD_PAGES, parseThreadsPage, REVIEW_THREADS_QUERY } from './githubReview'
+import {
+  GithubPendingReview,
+  MARK_VIEWED,
+  MAX_FILE_PAGES,
+  MAX_THREAD_PAGES,
+  parsePullId,
+  parseThreadsPage,
+  parseViewedPage,
+  PULL_ID_QUERY,
+  REVIEW_THREADS_QUERY,
+  UNMARK_VIEWED,
+  VIEWED_FILES_QUERY,
+} from './githubReview'
 import {
   MAX_OPEN_REQUESTS,
   OPEN_PULLS_QUERY,
@@ -424,12 +438,16 @@ export class GithubClient implements ForgeClient {
     return { commitId, ...rollupCi(commit.statusCheckRollup, commit.url) }
   }
 
-  private async graphql(query: string, variables: Record<string, unknown>): Promise<unknown> {
+  private async graphql(
+    query: string,
+    variables: Record<string, unknown>,
+    inRepository = true,
+  ): Promise<unknown> {
     const body = await this.call(this.graphqlUrl, {
       method: 'POST',
       body: JSON.stringify({
         query,
-        variables: { owner: this.owner, name: this.name, ...variables },
+        variables: inRepository ? { owner: this.owner, name: this.name, ...variables } : variables,
       }),
     })
     const error = graphqlError(body)
@@ -475,6 +493,35 @@ export class GithubClient implements ForgeClient {
       }
     }
     return { headSha, threads, isTruncated: true }
+  }
+
+  async viewedFiles(number: number): Promise<Map<string, FileViewState>> {
+    const states = new Map<string, FileViewState>()
+    let after: string | null = null
+    for (let page = 0; page < MAX_FILE_PAGES; page++) {
+      const result = parseViewedPage(
+        await this.graphql(VIEWED_FILES_QUERY, { number, after }),
+        number,
+      )
+      result.states.forEach(([path, state]) => states.set(path, state))
+      after = result.next
+      if (!after) {
+        break
+      }
+    }
+    return states
+  }
+
+  async setFileViewed(number: number, path: string, isViewed: boolean): Promise<void> {
+    const pullRequestId = parsePullId(await this.graphql(PULL_ID_QUERY, { number }), number)
+    await this.graphql(isViewed ? MARK_VIEWED : UNMARK_VIEWED, { pullRequestId, path }, false)
+  }
+
+  pendingReview(number: number): PendingReviewApi {
+    return new GithubPendingReview(
+      (query, variables, inRepository = false) => this.graphql(query, variables, inRepository),
+      number,
+    )
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

@@ -124,6 +124,12 @@ describe('loadReview', () => {
     expect(review.headCommitId).toBe(headSha)
     expect(review.forkPointId).toBe(baseSha)
     expect(review.files.map((file) => file.path).sort()).toEqual(['f', 'g'])
+    expect(review.hunks.get('f')?.hunks).toEqual([
+      [
+        { oldLine: 1, newLine: 1, oldIndex: 1, newIndex: 1 },
+        { oldLine: null, newLine: 2, oldIndex: 2, newIndex: 2 },
+      ],
+    ])
     expect(review.threads).toEqual([THREAD])
     expect(review.threadsError).toBeNull()
     expect(review.threadsTruncated).toBe(true)
