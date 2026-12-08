@@ -55,6 +55,27 @@ export interface RequestOverview extends OpenRequest {
 // Left is the old side of the request's diff, right the new one.
 export type DiffSide = 'left' | 'right'
 
+// GitHub's reactions, in its order. GitLab's award emoji of the same meaning count as them.
+export const REACTIONS = [
+  'thumbsUp',
+  'thumbsDown',
+  'laugh',
+  'hooray',
+  'confused',
+  'heart',
+  'rocket',
+  'eyes',
+] as const
+
+export type ReactionKind = (typeof REACTIONS)[number]
+
+export interface Reaction {
+  kind: ReactionKind
+  count: number
+  // The signed-in user gave it.
+  isMine: boolean
+}
+
 export interface ReviewComment {
   id: string
   author: string | null
@@ -63,6 +84,8 @@ export interface ReviewComment {
   url: string | null
   // Part of the signed-in user's pending review: only they see it until it is submitted.
   isDraft: boolean
+  // Only the kinds someone gave. Absent when the forge did not say.
+  reactions?: Reaction[]
 }
 
 // A line of the request's diff. A line is on the old side, the new side or both.
@@ -98,6 +121,8 @@ export interface PendingReviewApi {
   submit(verdict: ReviewVerdict, body: string): Promise<void>
   discard(): Promise<void>
   setResolved(threadId: string, isResolved: boolean): Promise<void>
+  // On a submitted comment: reactions are not part of the review.
+  setReaction(commentId: string, kind: ReactionKind, isOn: boolean): Promise<void>
 }
 
 export interface ReviewThreads {

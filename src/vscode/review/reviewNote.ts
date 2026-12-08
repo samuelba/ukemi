@@ -1,7 +1,14 @@
 import * as vscode from 'vscode'
 import { isDraftThread } from '../../app/review/reviewSession'
+import { showEmoji } from '../../app/review/emoji'
+import { REACTION_EMOJI } from '../../app/review/reactions'
 import { showSuggestions } from '../../app/review/suggestion'
-import type { ReviewComment, ReviewThread } from '../../forge/types'
+import { REACTIONS, type Reaction, type ReviewComment, type ReviewThread } from '../../forge/types'
+
+interface NoteOptions {
+  reactions?: readonly Reaction[]
+  canApply?: boolean
+}
 
 // A forge comment in a VS Code thread. A draft can be edited in place.
 export class ReviewNote implements vscode.Comment {
@@ -11,21 +18,30 @@ export class ReviewNote implements vscode.Comment {
   readonly label: string | undefined
   readonly contextValue: string
   readonly timestamp: Date | undefined
+  reactions: vscode.CommentReaction[] | undefined
 
+  // `canApply`: a suggestion on lines of the current head.
   constructor(
     readonly source: ReviewComment,
     readonly parent: vscode.CommentThread,
+    { reactions: given = source.reactions, canApply = false }: NoteOptions = {},
   ) {
     const timestamp = new Date(source.createdAt)
     this.body = markdown(source.body)
     this.author = { name: source.author ?? (source.isDraft ? 'You' : 'ghost') }
     this.label = source.isDraft ? 'Pending' : undefined
-    this.contextValue = source.isDraft ? 'draft' : 'comment'
+    this.contextValue = source.isDraft ? 'draft' : canApply ? 'suggestion' : 'comment'
     this.timestamp = Number.isNaN(timestamp.getTime()) ? undefined : timestamp
+    this.reactions = source.isDraft || !given ? undefined : commentReactions(given)
   }
 
   get text(): string {
     return typeof this.body === 'string' ? this.body : this.body.value
+  }
+
+  showReactions(given: readonly Reaction[]): void {
+    this.reactions = commentReactions(given)
+    this.parent.comments = [...this.parent.comments]
   }
 
   setEditing(isEditing: boolean): void {
@@ -55,9 +71,23 @@ export class UnsentNote implements vscode.Comment {
   }
 }
 
+// Every kind, so the picker offers them all; VS Code shows only those with a count. Without an
+// icon, VS Code shows the label, the emoji itself.
+function commentReactions(given: readonly Reaction[]): vscode.CommentReaction[] {
+  return REACTIONS.map((kind) => {
+    const reaction = given.find((each) => each.kind === kind)
+    return {
+      label: REACTION_EMOJI[kind],
+      iconPath: '',
+      count: reaction?.count ?? 0,
+      authorHasReacted: reaction?.isMine ?? false,
+    }
+  })
+}
+
 // The body is markdown from the forge: it renders without commands or HTML.
 function markdown(text: string): vscode.MarkdownString {
-  return new vscode.MarkdownString(showSuggestions(text))
+  return new vscode.MarkdownString(showEmoji(showSuggestions(text)))
 }
 
 export function threadLabel(thread: ReviewThread): string | undefined {

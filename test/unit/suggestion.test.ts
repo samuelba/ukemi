@@ -1,5 +1,73 @@
 import { describe, expect, test } from 'vitest'
-import { showSuggestions, suggestionBlock, withSuggestion } from '../../src/app/review/suggestion'
+import {
+  linesIn,
+  showSuggestions,
+  suggestedRange,
+  suggestionBlock,
+  suggestionOf,
+  withSuggestion,
+} from '../../src/app/review/suggestion'
+
+describe('suggestionOf', () => {
+  test("reads the first suggestion's lines", () => {
+    expect(suggestionOf('Try:\n```suggestion\na\nb\n```\n```suggestion\nc\n```')).toEqual({
+      lines: ['a', 'b'],
+      above: null,
+      below: null,
+    })
+  })
+
+  test("reads GitLab's line offsets, and a suggestion that removes the lines", () => {
+    expect(suggestionOf('```suggestion:-2+1\n```')).toEqual({ lines: [], above: 2, below: 1 })
+  })
+
+  test('is null without a suggestion', () => {
+    expect(suggestionOf('```ts\na\n```')).toBeNull()
+  })
+})
+
+describe('suggestedRange', () => {
+  const thread = { startLine: 4, line: 6 }
+
+  test("replaces GitHub's commented lines", () => {
+    expect(suggestedRange({ lines: [], above: null, below: null }, thread, 'github')).toEqual({
+      start: 4,
+      end: 6,
+    })
+  })
+
+  test("replaces GitLab's commented line, or the lines its offsets name", () => {
+    expect(suggestedRange({ lines: [], above: null, below: null }, thread, 'gitlab')).toEqual({
+      start: 6,
+      end: 6,
+    })
+    expect(suggestedRange({ lines: [], above: 2, below: 1 }, thread, 'gitlab')).toEqual({
+      start: 4,
+      end: 7,
+    })
+  })
+
+  test('is null for a comment on the whole file or lines before the start', () => {
+    expect(
+      suggestedRange(
+        { lines: [], above: null, below: null },
+        { startLine: null, line: null },
+        'github',
+      ),
+    ).toBeNull()
+    expect(suggestedRange({ lines: [], above: 9, below: 0 }, thread, 'gitlab')).toBeNull()
+  })
+})
+
+describe('linesIn', () => {
+  test("gives the range's lines", () => {
+    expect(linesIn(['a', 'b', 'c', 'd'], { start: 2, end: 3 })).toEqual(['b', 'c'])
+  })
+
+  test('is null when the range is past the end', () => {
+    expect(linesIn(['a'], { start: 1, end: 2 })).toBeNull()
+  })
+})
 
 describe('suggestionBlock', () => {
   test('wraps the lines in a suggestion fence for GitHub', () => {

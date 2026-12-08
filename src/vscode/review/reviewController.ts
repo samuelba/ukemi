@@ -36,9 +36,24 @@ import {
   ViewedStore,
   type ViewState,
 } from '../../app/review/viewedFiles'
-import { suggestionBlock, withSuggestion } from '../../app/review/suggestion'
+import { reactionOfEmoji, toggledReactions } from '../../app/review/reactions'
+import {
+  linesIn,
+  suggestedRange,
+  suggestionBlock,
+  suggestionOf,
+  withSuggestion,
+  type LineRange,
+} from '../../app/review/suggestion'
 import { confirm, type PickItem } from '../../app/ui'
-import type { DiffSide, ForgeClient, PendingReviewApi, ReviewThread } from '../../forge/types'
+import type {
+  DiffSide,
+  ForgeClient,
+  PendingReviewApi,
+  Reaction,
+  ReactionKind,
+  ReviewThread,
+} from '../../forge/types'
 import type { RepoModel } from '../../repo/repoModel'
 import { errorMessage } from '../../util/logger'
 import { mapLimited } from '../../util/mapLimited'
@@ -46,6 +61,7 @@ import { openRangeDiff, openRangeFileDiff, revisionOf, revisionUri } from '../di
 import { NO_THREADS, threadCounts } from '../../app/review/reviewFileTree'
 import type { ReviewFiles, ReviewFilesSource } from './reviewFilesView'
 import type { RequestsSource, ReviewedRequest } from './requestsView'
+import { registerEmojiCompletion } from './emojiCompletion'
 import { ReviewNote, threadContext, threadLabel, UnsentNote } from './reviewNote'
 
 export const REVIEW_CONTROLLER_ID = 'ukemi-review'
@@ -78,6 +94,8 @@ interface Session {
   isNotifying: boolean
   fetching: Promise<ReviewTarget> | null
   stopWatching: () => void
+  // Reactions given or taken back since the threads were loaded, by comment.
+  reactionEdits: Map<string, Reaction[]>
 }
 
 interface MenuItem extends PickItem {
@@ -113,6 +131,31 @@ function lastLine(range: vscode.Range): number {
   return range.end.character === 0 && range.end.line > range.start.line
     ? range.end.line - 1
     : range.end.line
+}
+
+function documentLines(document: vscode.TextDocument): string[] {
+  return Array.from({ length: document.lineCount }, (_, line) => document.lineAt(line).text)
+}
+
+// The span of whole lines to replace and the text replacing it, in the document's line endings.
+// Lines removed at the end of the file take the line break before them along.
+function replacement(
+  document: vscode.TextDocument,
+  range: LineRange,
+  lines: readonly string[],
+): [vscode.Range, string] {
+  const eol = document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n'
+  if (range.end < document.lineCount) {
+    return [
+      new vscode.Range(range.start - 1, 0, range.end, 0),
+      lines.map((line) => `${line}${eol}`).join(''),
+    ]
+  }
+  const end = document.lineAt(range.end - 1).range.end
+  if (lines.length === 0 && range.start > 1) {
+    return [new vscode.Range(document.lineAt(range.start - 2).range.end, end), '']
+  }
+  return [new vscode.Range(new vscode.Position(range.start - 1, 0), end), lines.join(eol)]
 }
 
 interface DiffPlace {
@@ -164,12 +207,15 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       prompt: 'Comment on these lines',
       placeHolder: 'Markdown. The comment stays a draft until you submit the review.',
     }
+    this.comments.reactionHandler = (comment, reaction) =>
+      this.guard('change the reaction', () => this.react(comment, reaction))
     this.refreshRanges()
     this.subscriptions = [
       vscode.workspace.onDidSaveTextDocument((document) => {
         void this.guard('sync a reviewed file', () => this.syncDisk(document.uri))
       }),
       vscode.window.onDidChangeActiveTextEditor(() => this.updateActiveFile()),
+      registerEmojiCompletion(REVIEW_CONTROLLER_ID, () => this.session !== null),
       this.onDidChangeFiles(() => this.updateActiveFile()),
     ]
     this.timer = setInterval(
@@ -228,6 +274,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       'ukemi.review.addComment': (reply) => this.addComment(reply as vscode.CommentReply),
       'ukemi.review.suggestChange': (reply) => this.suggestChange(reply as vscode.CommentReply),
       'ukemi.review.addUnsent': (note) => this.addUnsent(note as UnsentNote),
+      'ukemi.review.applySuggestion': (note) => this.applySuggestion(note as ReviewNote),
       'ukemi.review.editComment': (note) => this.editComment(note as ReviewNote),
       'ukemi.review.saveComment': (note) => this.saveComment(note as ReviewNote),
       'ukemi.review.cancelEdit': (note) => this.cancelEdit(note as ReviewNote | UnsentNote),
@@ -281,6 +328,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       notifiedHead: null,
       isNotifying: false,
       fetching: null,
+      reactionEdits: new Map(),
       stopWatching: model.onDidChange(() =>
         this.diskSync.schedule(DISK_SYNC_DELAY_MS, DISK_SYNC_MAX_WAIT_MS),
       ),
@@ -495,7 +543,14 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       new vscode.Range(anchor.startLine, 0, anchor.endLine, 0),
       [],
     )
-    created.comments = thread.comments.map((comment) => new ReviewNote(comment, created))
+    const onHead = thread.side === 'right' && !thread.isOutdated && thread.line !== null
+    created.comments = thread.comments.map(
+      (comment) =>
+        new ReviewNote(comment, created, {
+          reactions: session.reactionEdits.get(comment.id) ?? comment.reactions,
+          canApply: onHead && suggestionOf(comment.body) !== null,
+        }),
+    )
     created.canReply = session.api !== null && !isDraftThread(thread)
     created.label = threadLabel(thread)
     created.contextValue = threadContext(thread, session.api !== null)
@@ -790,6 +845,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     session.review = review
     session.viewStates = viewStates
     session.headFiles = new Map()
+    session.reactionEdits = new Map()
     this.filesChanged.fire()
     void this.state.update(STATE_KEY, { root: session.model.root, target })
     await this.render(session)
@@ -888,6 +944,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       return
     }
     session.review = { ...review, ...loaded }
+    session.reactionEdits = new Map()
     await this.render(session)
   }
 
@@ -993,9 +1050,97 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     return suggestionBlock(lines, kind)
   }
 
+  // Writes the suggested lines into the file on disk, while those lines still match the head.
+  private async applySuggestion(note: ReviewNote): Promise<void> {
+    const session = this.session
+    const thread = note instanceof ReviewNote ? this.threadOf.get(note.parent) : undefined
+    const suggestion = thread ? suggestionOf(note.source.body) : null
+    if (!session || !thread || !suggestion) {
+      return
+    }
+    const env = this.env()
+    const kind = (await this.client(session.model))?.kind ?? 'github'
+    const range = suggestedRange(suggestion, thread, kind)
+    const file = diskPath(session.model.root, thread.path)
+    const head = await this.headFile(session, thread.path)
+    const document =
+      range && file && head
+        ? await vscode.workspace.openTextDocument(vscode.Uri.file(file)).then(
+            (opened) => opened,
+            () => null,
+          )
+        : null
+    if (!range || !head || !document) {
+      void env.ui.warn(`Ukemi: could not find the lines of ${thread.path} the suggestion replaces.`)
+      return
+    }
+    const onDisk = linesIn(documentLines(document), range)
+    const inHead = linesIn(head.toString('utf8').split(/\r?\n/), range)
+    if (!onDisk || !inHead || onDisk.join('\n') !== inHead.join('\n')) {
+      void env.ui.warn(
+        `Ukemi: lines ${range.start}–${range.end} of ${thread.path} differ from the request's head, so the suggestion was not applied.`,
+      )
+      return
+    }
+    const edit = new vscode.WorkspaceEdit()
+    edit.replace(document.uri, ...replacement(document, range, suggestion.lines))
+    if (!(await vscode.workspace.applyEdit(edit))) {
+      void env.ui.error(`Ukemi: could not apply the suggestion to ${thread.path}.`)
+      return
+    }
+    const start = new vscode.Position(range.start - 1, 0)
+    await vscode.window.showTextDocument(document, {
+      selection: new vscode.Range(start, start),
+      preview: false,
+    })
+  }
+
   private async addUnsent(note: UnsentNote): Promise<void> {
     if (note instanceof UnsentNote) {
       await this.addComment({ thread: note.parent, text: note.text })
+    }
+  }
+
+  private async react(comment: vscode.Comment, reaction: vscode.CommentReaction): Promise<void> {
+    const session = this.session
+    const kind = reactionOfEmoji(reaction.label)
+    if (!session || !kind || !(comment instanceof ReviewNote) || comment.source.isDraft) {
+      return
+    }
+    const env = this.env()
+    const api = session.api
+    if (!api) {
+      void env.ui.info('Ukemi: sign in to the forge to react to comments.')
+      return
+    }
+    const id = comment.source.id
+    const isOn = !reaction.authorHasReacted
+    const title = isOn ? 'Add the reaction' : 'Remove the reaction'
+    if (await forgeAction(env, title, () => api.setReaction(id, kind, isOn))) {
+      this.reacted(session, comment.source, kind, isOn)
+    }
+  }
+
+  // Shows the reaction on every thread showing the comment, without loading the threads again.
+  private reacted(
+    session: Session,
+    source: ReviewNote['source'],
+    kind: ReactionKind,
+    isOn: boolean,
+  ): void {
+    if (this.session !== session) {
+      return
+    }
+    const before = session.reactionEdits.get(source.id) ?? source.reactions ?? []
+    const after = toggledReactions(before, kind, isOn)
+    session.reactionEdits.set(source.id, after)
+    const shown = [...session.threads, ...[...session.diskThreads.values()].flat()]
+    for (const thread of shown) {
+      for (const note of thread.comments) {
+        if (note instanceof ReviewNote && note.source.id === source.id) {
+          note.showReactions(after)
+        }
+      }
     }
   }
 

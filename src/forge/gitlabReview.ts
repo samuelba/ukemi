@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
-import type {
-  DiffPoint,
-  NewReviewThread,
-  PendingReviewApi,
-  ReviewComment,
-  ReviewThread,
-  ReviewVerdict,
+import {
+  REACTIONS,
+  type DiffPoint,
+  type NewReviewThread,
+  type PendingReviewApi,
+  type Reaction,
+  type ReactionKind,
+  type ReviewComment,
+  type ReviewThread,
+  type ReviewVerdict,
 } from './types'
 
 export const DISCUSSIONS_PER_PAGE = 100
@@ -114,6 +117,41 @@ export function reviewThreadsOf(
   return discussions.flatMap((discussion) => {
     const thread = reviewThreadOf(discussion, headSha, requestUrl)
     return thread ? [thread] : []
+  })
+}
+
+export const awardsSchema = z.array(
+  z.object({
+    id: z.number(),
+    name: z.string(),
+    user: z.object({ id: z.number() }).nullish(),
+  }),
+)
+
+type Award = z.infer<typeof awardsSchema>[number]
+
+export const AWARDS_PER_PAGE = 100
+
+const AWARD_NAMES: Record<ReactionKind, string> = {
+  thumbsUp: 'thumbsup',
+  thumbsDown: 'thumbsdown',
+  laugh: 'laughing',
+  hooray: 'tada',
+  confused: 'confused',
+  heart: 'heart',
+  rocket: 'rocket',
+  eyes: 'eyes',
+}
+
+// Award emoji without a GitHub reaction of the same meaning are left out.
+export function reactionsOfAwards(awards: readonly Award[], userId: number | null): Reaction[] {
+  return REACTIONS.flatMap((kind) => {
+    const given = awards.filter((award) => award.name === AWARD_NAMES[kind])
+    if (given.length === 0) {
+      return []
+    }
+    const isMine = userId !== null && given.some((award) => award.user?.id === userId)
+    return [{ kind, count: given.length, isMine }]
   })
 }
 
@@ -238,7 +276,10 @@ function jsonBody(method: string, body: unknown): RequestInit {
 export class GitlabPendingReview implements PendingReviewApi {
   readonly verdicts: readonly ReviewVerdict[] = ['comment', 'approve']
 
-  constructor(private readonly call: GitlabRequestCall) {}
+  constructor(
+    private readonly call: GitlabRequestCall,
+    private readonly currentUserId: () => Promise<number>,
+  ) {}
 
   private async drafts(): Promise<DraftNote[]> {
     return draftNotesSchema.parse(await this.call(`/draft_notes?per_page=${DISCUSSIONS_PER_PAGE}`))
@@ -301,5 +342,22 @@ export class GitlabPendingReview implements PendingReviewApi {
     await this.call(`/discussions/${encodeURIComponent(threadId)}?resolved=${isResolved}`, {
       method: 'PUT',
     })
+  }
+
+  async setReaction(commentId: string, kind: ReactionKind, isOn: boolean): Promise<void> {
+    const awards = `/notes/${encodeURIComponent(commentId)}/award_emoji`
+    const name = AWARD_NAMES[kind]
+    if (isOn) {
+      await this.call(awards, jsonBody('POST', { name }))
+      return
+    }
+    const [given, userId] = await Promise.all([
+      this.call(`${awards}?per_page=${AWARDS_PER_PAGE}`).then((body) => awardsSchema.parse(body)),
+      this.currentUserId(),
+    ])
+    const mine = given.find((award) => award.name === name && award.user?.id === userId)
+    if (mine) {
+      await this.call(`${awards}/${mine.id}`, { method: 'DELETE' })
+    }
   }
 }

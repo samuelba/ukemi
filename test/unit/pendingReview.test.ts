@@ -155,6 +155,19 @@ describe('GitHub pending review', () => {
     ])
   })
 
+  test('adds and takes back a reaction', async () => {
+    const calls: Call[] = []
+    const review = github('R1', calls)
+
+    await review.setReaction('C1', 'hooray', true)
+    await review.setReaction('C1', 'thumbsDown', false)
+
+    expect(mutations(calls)).toEqual([
+      { name: 'addReaction', variables: { subjectId: 'C1', content: 'HOORAY' } },
+      { name: 'removeReaction', variables: { subjectId: 'C1', content: 'THUMBS_DOWN' } },
+    ])
+  })
+
   test('submits the pending review, or a new one without comments', async () => {
     const calls: Call[] = []
 
@@ -270,6 +283,36 @@ describe('GitLab pending review', () => {
       { method: 'PUT', path: '/draft_notes/5', body: { note: 'Changed' } },
       { method: 'DELETE', path: '/draft_notes/6', body: null },
       { method: 'PUT', path: '/discussions/D1?resolved=true', body: null },
+    ])
+  })
+
+  test("awards an emoji, and takes back only the user's own", async () => {
+    const calls: Call[] = []
+    const respond = (call: Call) => {
+      if (call.url.endsWith('/api/v4/user')) {
+        return { id: 5 }
+      }
+      if (call.method === 'GET' && call.url.includes('/notes/11/award_emoji')) {
+        return [
+          { id: 1, name: 'eyes', user: { id: 9 } },
+          { id: 2, name: 'eyes', user: { id: 5 } },
+        ]
+      }
+      return {}
+    }
+    const review = new GitlabClient(
+      'gitlab.com',
+      'g/r',
+      't',
+      recording(respond, calls),
+    ).pendingReview(3)
+
+    await review.setReaction('11', 'laugh', true)
+    await review.setReaction('11', 'eyes', false)
+
+    expect(writes(calls)).toEqual([
+      { method: 'POST', path: '/notes/11/award_emoji', body: { name: 'laughing' } },
+      { method: 'DELETE', path: '/notes/11/award_emoji/2', body: null },
     ])
   })
 

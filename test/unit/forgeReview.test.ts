@@ -2,7 +2,11 @@ import { describe, expect, test } from 'vitest'
 import { GithubClient } from '../../src/forge/github'
 import { MAX_THREAD_PAGES, parseThreadsPage } from '../../src/forge/githubReview'
 import { GitlabClient } from '../../src/forge/gitlab'
-import { DISCUSSIONS_PER_PAGE, reviewThreadsOf } from '../../src/forge/gitlabReview'
+import {
+  DISCUSSIONS_PER_PAGE,
+  reactionsOfAwards,
+  reviewThreadsOf,
+} from '../../src/forge/gitlabReview'
 import type { HttpFetch } from '../../src/forge/types'
 
 function respondWith(respond: (url: string, body: unknown) => unknown, urls: string[] = []) {
@@ -83,6 +87,33 @@ describe('GitHub review threads', () => {
           },
         ],
       },
+    ])
+  })
+
+  test("reads each comment's reactions, leaving out those nobody gave", () => {
+    const thread = githubThread({
+      comments: {
+        nodes: [
+          {
+            id: 'C1',
+            body: 'Nice',
+            createdAt: '2026-01-02T03:04:05Z',
+            author: { login: 'alice' },
+            reactionGroups: [
+              { content: 'THUMBS_UP', viewerHasReacted: true, reactors: { totalCount: 2 } },
+              { content: 'HEART', viewerHasReacted: false, reactors: { totalCount: 0 } },
+              { content: 'ROCKET', viewerHasReacted: false, reactors: { totalCount: 1 } },
+            ],
+          },
+        ],
+      },
+    })
+
+    const { threads } = parseThreadsPage(githubPage([thread]), 7)
+
+    expect(threads[0]?.comments[0]?.reactions).toEqual([
+      { kind: 'thumbsUp', count: 2, isMine: true },
+      { kind: 'rocket', count: 1, isMine: false },
     ])
   })
 
@@ -330,6 +361,66 @@ describe('GitLab review threads', () => {
     )
 
     expect(threads.map((thread) => [thread.id, thread.comments.length])).toEqual([['mixed', 1]])
+  })
+
+  test("counts a note's award emoji as reactions, marking the user's own", () => {
+    const awards = [
+      { id: 1, name: 'thumbsup', user: { id: 5 } },
+      { id: 2, name: 'tada', user: { id: 9 } },
+      { id: 3, name: 'fire', user: { id: 9 } },
+      { id: 4, name: 'thumbsup', user: { id: 9 } },
+    ]
+
+    expect(reactionsOfAwards(awards, 5)).toEqual([
+      { kind: 'thumbsUp', count: 2, isMine: true },
+      { kind: 'hooray', count: 1, isMine: false },
+    ])
+    expect(reactionsOfAwards(awards, null)[0]).toEqual({
+      kind: 'thumbsUp',
+      count: 2,
+      isMine: false,
+    })
+  })
+
+  test('reads the award emoji of each note with the discussions', async () => {
+    const urls: string[] = []
+    const client = new GitlabClient(
+      'gitlab.com',
+      'g/r',
+      't',
+      respondWith((url) => {
+        if (url.endsWith('/merge_requests/3')) {
+          return {
+            iid: 3,
+            title: 'Fix',
+            web_url: MR_URL,
+            state: 'opened',
+            source_branch: 'fix',
+            target_branch: 'main',
+            source_project_id: 1,
+            target_project_id: 1,
+            sha: 'h1',
+          }
+        }
+        if (url.endsWith('/api/v4/user')) {
+          return { id: 5 }
+        }
+        if (url.includes('/notes/11/award_emoji')) {
+          return [{ id: 1, name: 'heart', user: { id: 5 } }]
+        }
+        if (url.includes('/draft_notes')) {
+          return []
+        }
+        return [{ id: 'D1', notes: [note()] }]
+      }, urls),
+    )
+
+    const { threads } = await client.reviewThreads(3)
+
+    expect(threads[0]?.comments[0]?.reactions).toEqual([{ kind: 'heart', count: 1, isMine: true }])
+    expect(urls.filter((url) => url.includes('/award_emoji'))).toEqual([
+      'https://gitlab.com/api/v4/projects/g%2Fr/merge_requests/3/notes/11/award_emoji?per_page=100',
+    ])
   })
 
   test('reads the discussions page by page against the request head', async () => {

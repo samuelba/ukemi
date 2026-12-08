@@ -1,11 +1,60 @@
 import type { ForgeKind } from '../../../shared/protocol'
+import { mapMarkdown, type Fence } from './markdownBlocks'
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/
-const SUGGESTION_INFO = /^[ \t]*suggestion(?::-\d+\+\d+)?[ \t]*$/
+const SUGGESTION_INFO = /^suggestion(?::-(\d+)\+(\d+))?$/
 
-interface Fence {
-  marker: string
-  isSuggestion: boolean
+export interface Suggestion {
+  lines: string[]
+  // GitLab's lines above and below the comment's line. Null without offsets.
+  above: number | null
+  below: number | null
+}
+
+// 1-based, both ends included.
+export interface LineRange {
+  start: number
+  end: number
+}
+
+// The first suggestion of a comment.
+export function suggestionOf(body: string): Suggestion | null {
+  let found: Suggestion | null = null
+  mapMarkdown(body, {
+    fenced: (fence, inner, original) => {
+      const match = SUGGESTION_INFO.exec(fence.info)
+      if (match && !found) {
+        const [, above, below] = match
+        found = {
+          lines: [...inner],
+          above: above === undefined ? null : Number(above),
+          below: below === undefined ? null : Number(below),
+        }
+      }
+      return [...original]
+    },
+  })
+  return found
+}
+
+// GitHub replaces the commented lines. GitLab replaces the comment's line, widened by the offsets.
+export function suggestedRange(
+  suggestion: Suggestion,
+  thread: { startLine: number | null; line: number | null },
+  kind: ForgeKind,
+): LineRange | null {
+  const { startLine, line } = thread
+  if (line === null) {
+    return null
+  }
+  const range =
+    kind === 'gitlab'
+      ? { start: line - (suggestion.above ?? 0), end: line + (suggestion.below ?? 0) }
+      : { start: startLine ?? line, end: line }
+  return range.start >= 1 ? range : null
+}
+
+export function linesIn(lines: readonly string[], range: LineRange): string[] | null {
+  return range.end <= lines.length ? lines.slice(range.start - 1, range.end) : null
 }
 
 function fenceAround(lines: readonly string[]): string {
@@ -25,27 +74,6 @@ export function withSuggestion(typed: string, block: string): string {
   return text ? `${text}\n\n${block}` : block
 }
 
-function opening(line: string): Fence | null {
-  const match = FENCE_OPEN.exec(line)
-  if (!match) {
-    return null
-  }
-  const [, marker = '', info = ''] = match
-  if (marker.startsWith('`') && info.includes('`')) {
-    return null
-  }
-  return { marker, isSuggestion: SUGGESTION_INFO.test(info) }
-}
-
-function closes(line: string, fence: Fence): boolean {
-  const trimmed = line.trim()
-  return (
-    /^ {0,3}\S/.test(line) &&
-    trimmed.length >= fence.marker.length &&
-    [...trimmed].every((char) => char === fence.marker[0])
-  )
-}
-
 function shownSuggestion(fence: Fence, lines: readonly string[]): string[] {
   if (lines.length === 0) {
     return ['**Suggested change:** remove the lines.']
@@ -60,25 +88,8 @@ function shownSuggestion(fence: Fence, lines: readonly string[]): string[] {
 
 // VS Code renders markdown without the forges' suggestion blocks, so they become diffs.
 export function showSuggestions(body: string): string {
-  const lines = body.split('\n')
-  const shown: string[] = []
-  let index = 0
-  while (index < lines.length) {
-    const line = lines[index] ?? ''
-    const fence = opening(line)
-    if (!fence) {
-      shown.push(line)
-      index += 1
-      continue
-    }
-    const end = lines.findIndex((next, at) => at > index && closes(next, fence))
-    const last = end === -1 ? lines.length : end
-    shown.push(
-      ...(fence.isSuggestion
-        ? shownSuggestion(fence, lines.slice(index + 1, last))
-        : lines.slice(index, last + 1)),
-    )
-    index = last + 1
-  }
-  return shown.join('\n')
+  return mapMarkdown(body, {
+    fenced: (fence, inner, original) =>
+      SUGGESTION_INFO.test(fence.info) ? shownSuggestion(fence, inner) : [...original],
+  })
 }

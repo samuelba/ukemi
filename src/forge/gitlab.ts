@@ -23,14 +23,18 @@ import {
   type RequestList,
   type RequestOverview,
   type PendingReviewApi,
+  type ReviewThread,
   type ReviewThreads,
 } from './types'
 import {
+  AWARDS_PER_PAGE,
+  awardsSchema,
   DISCUSSIONS_PER_PAGE,
   discussionsSchema,
   draftNotesSchema,
   GitlabPendingReview,
   MAX_DISCUSSION_PAGES,
+  reactionsOfAwards,
   reviewThreadsOf,
   withDrafts,
 } from './gitlabReview'
@@ -565,11 +569,41 @@ export class GitlabClient implements ForgeClient {
     }
     const drafts = await this.draftNotes(number)
     const headSha = mr.sha ?? ''
+    const threads = reviewThreadsOf(discussions, headSha, mr.web_url)
     return {
       headSha: mr.sha ?? null,
-      threads: withDrafts(reviewThreadsOf(discussions, headSha, mr.web_url), drafts, headSha),
+      threads: withDrafts(await this.withReactions(number, threads), drafts, headSha),
       isTruncated,
     }
+  }
+
+  // GitLab lists award emoji per note only. A note whose awards fail to load shows none.
+  private async withReactions(
+    number: number,
+    threads: readonly ReviewThread[],
+  ): Promise<ReviewThread[]> {
+    const ids = threads.flatMap((thread) => thread.comments.map((comment) => comment.id))
+    if (ids.length === 0) {
+      return [...threads]
+    }
+    const userId = await this.currentUserId().catch(() => null)
+    const loaded = await mapLimited(ids, GITLAB_CONCURRENCY, async (id) => {
+      const url = this.projectUrl(
+        `/merge_requests/${number}/notes/${encodeURIComponent(id)}/award_emoji?per_page=${AWARDS_PER_PAGE}`,
+      )
+      const awards = await this.call(url)
+        .then((body) => awardsSchema.parse(body))
+        .catch(() => null)
+      return [id, awards ? reactionsOfAwards(awards, userId) : undefined] as const
+    })
+    const reactions = new Map(loaded)
+    return threads.map((thread) => ({
+      ...thread,
+      comments: thread.comments.map((comment) => ({
+        ...comment,
+        reactions: reactions.get(comment.id),
+      })),
+    }))
   }
 
   // An instance without draft notes answers 404.
@@ -589,8 +623,9 @@ export class GitlabClient implements ForgeClient {
   }
 
   pendingReview(number: number): PendingReviewApi {
-    return new GitlabPendingReview((path, init) =>
-      this.call(this.projectUrl(`/merge_requests/${number}${path}`), init),
+    return new GitlabPendingReview(
+      (path, init) => this.call(this.projectUrl(`/merge_requests/${number}${path}`), init),
+      () => this.currentUserId(),
     )
   }
 

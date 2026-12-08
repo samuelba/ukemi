@@ -1,9 +1,12 @@
 import { z } from 'zod'
 import {
   ForgeError,
+  REACTIONS,
   type FileViewState,
   type NewReviewThread,
   type PendingReviewApi,
+  type Reaction,
+  type ReactionKind,
   type ReviewThread,
   type ReviewVerdict,
 } from './types'
@@ -21,7 +24,10 @@ export const REVIEW_THREADS_QUERY = `query($owner: String!, $name: String!, $num
           line startLine originalLine originalStartLine
           comments(first: 100) {
             pageInfo { hasNextPage }
-            nodes { id body createdAt url state author { login } }
+            nodes {
+              id body createdAt url state author { login }
+              reactionGroups { content viewerHasReacted reactors { totalCount } }
+            }
           }
         }
       }
@@ -36,7 +42,41 @@ const commentSchema = z.object({
   url: z.string().nullish(),
   state: z.string().nullish(),
   author: z.object({ login: z.string() }).nullable(),
+  reactionGroups: z
+    .array(
+      z.object({
+        content: z.string(),
+        viewerHasReacted: z.boolean(),
+        reactors: z.object({ totalCount: z.number() }),
+      }),
+    )
+    .nullish(),
 })
+
+const REACTION_CONTENT: Record<ReactionKind, string> = {
+  thumbsUp: 'THUMBS_UP',
+  thumbsDown: 'THUMBS_DOWN',
+  laugh: 'LAUGH',
+  hooray: 'HOORAY',
+  confused: 'CONFUSED',
+  heart: 'HEART',
+  rocket: 'ROCKET',
+  eyes: 'EYES',
+}
+
+function reactionsOf(
+  groups: z.infer<typeof commentSchema>['reactionGroups'],
+): Reaction[] | undefined {
+  if (!groups) {
+    return undefined
+  }
+  return REACTIONS.flatMap((kind) => {
+    const group = groups.find((each) => each.content === REACTION_CONTENT[kind])
+    return group && group.reactors.totalCount > 0
+      ? [{ kind, count: group.reactors.totalCount, isMine: group.viewerHasReacted }]
+      : []
+  })
+}
 
 const threadSchema = z.object({
   id: z.string(),
@@ -101,6 +141,7 @@ function reviewThread(thread: z.infer<typeof threadSchema>): ReviewThread {
       createdAt: comment.createdAt,
       url: comment.url ?? null,
       isDraft: comment.state === 'PENDING',
+      reactions: reactionsOf(comment.reactionGroups),
     })),
   }
 }
@@ -172,6 +213,14 @@ const RESOLVE_THREAD = `mutation($threadId: ID!) {
 
 const UNRESOLVE_THREAD = `mutation($threadId: ID!) {
   unresolveReviewThread(input: { threadId: $threadId }) { thread { id } }
+}`
+
+const ADD_REACTION = `mutation($subjectId: ID!, $content: ReactionContent!) {
+  addReaction(input: { subjectId: $subjectId, content: $content }) { clientMutationId }
+}`
+
+const REMOVE_REACTION = `mutation($subjectId: ID!, $content: ReactionContent!) {
+  removeReaction(input: { subjectId: $subjectId, content: $content }) { clientMutationId }
 }`
 
 const pendingReviewSchema = z.object({
@@ -295,6 +344,13 @@ export class GithubPendingReview implements PendingReviewApi {
 
   async setResolved(threadId: string, isResolved: boolean): Promise<void> {
     await this.graphql(isResolved ? RESOLVE_THREAD : UNRESOLVE_THREAD, { threadId })
+  }
+
+  async setReaction(commentId: string, kind: ReactionKind, isOn: boolean): Promise<void> {
+    await this.graphql(isOn ? ADD_REACTION : REMOVE_REACTION, {
+      subjectId: commentId,
+      content: REACTION_CONTENT[kind],
+    })
   }
 }
 

@@ -456,6 +456,12 @@
         "category": "Ukemi"
       },
       {
+        "command": "ukemi.review.applySuggestion",
+        "title": "Apply Suggestion",
+        "category": "Ukemi",
+        "icon": "$(replace)"
+      },
+      {
         "command": "ukemi.review.editComment",
         "title": "Edit Comment",
         "category": "Ukemi",
@@ -2064,6 +2070,11 @@
       ],
       "comments/comment/title": [
         {
+          "command": "ukemi.review.applySuggestion",
+          "group": "inline@0",
+          "when": "commentController == ukemi-review && comment == suggestion"
+        },
+        {
           "command": "ukemi.review.editComment",
           "group": "inline@1",
           "when": "commentController == ukemi-review && comment == draft"
@@ -2183,6 +2194,10 @@
         },
         {
           "command": "ukemi.review.addUnsent",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.applySuggestion",
           "when": "false"
         },
         {
