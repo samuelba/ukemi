@@ -686,6 +686,12 @@
         "icon": "$(discard)"
       },
       {
+        "command": "ukemi.scm.revertChange",
+        "title": "Revert Change",
+        "category": "Ukemi",
+        "icon": "$(discard)"
+      },
+      {
         "command": "ukemi.bookmark.push",
         "title": "Push Bookmark",
         "category": "Ukemi",
@@ -1697,6 +1703,12 @@
           "when": "scmProvider == ukemi"
         }
       ],
+      "scm/change/title": [
+        {
+          "command": "ukemi.scm.revertChange",
+          "when": "originalResourceScheme == ukemi"
+        }
+      ],
       "scm/resourceState/context": [
         {
           "command": "ukemi.scm.discard",
@@ -1972,6 +1984,10 @@
         },
         {
           "command": "ukemi.scm.discard",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.scm.revertChange",
           "when": "false"
         },
         {
@@ -2317,6 +2333,11 @@
           "type": "boolean",
           "default": true,
           "description": "Show who last changed the line under the cursor, after the line's end. Only for saved files of a jj repository."
+        },
+        "ukemi.fileDecorations": {
+          "type": "boolean",
+          "default": true,
+          "description": "Mark the conflicted files of the working copy in the Explorer, and its changed files when the Git extension does not already mark them."
         },
         "ukemi.followActiveEditor": {
           "type": "boolean",
