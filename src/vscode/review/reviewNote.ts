@@ -1,5 +1,6 @@
 import * as vscode from 'vscode'
 import { isDraftThread } from '../../app/review/reviewSession'
+import { showSuggestions } from '../../app/review/suggestion'
 import type { ReviewComment, ReviewThread } from '../../forge/types'
 
 // A forge comment in a VS Code thread. A draft can be edited in place.
@@ -29,16 +30,34 @@ export class ReviewNote implements vscode.Comment {
 
   setEditing(isEditing: boolean): void {
     this.mode = isEditing ? vscode.CommentMode.Editing : vscode.CommentMode.Preview
-    if (!isEditing) {
-      this.body = markdown(this.source.body)
-    }
+    this.body = isEditing ? this.source.body : markdown(this.source.body)
     this.parent.comments = [...this.parent.comments]
+  }
+}
+
+// A comment typed into its thread and not added to the review yet.
+export class UnsentNote implements vscode.Comment {
+  body: string | vscode.MarkdownString
+  readonly mode = vscode.CommentMode.Editing
+  readonly author = { name: 'You' }
+  readonly label = 'Not added yet'
+  readonly contextValue = 'unsent'
+
+  constructor(
+    text: string,
+    readonly parent: vscode.CommentThread,
+  ) {
+    this.body = text
+  }
+
+  get text(): string {
+    return typeof this.body === 'string' ? this.body : this.body.value
   }
 }
 
 // The body is markdown from the forge: it renders without commands or HTML.
 function markdown(text: string): vscode.MarkdownString {
-  return new vscode.MarkdownString(text)
+  return new vscode.MarkdownString(showSuggestions(text))
 }
 
 export function threadLabel(thread: ReviewThread): string | undefined {

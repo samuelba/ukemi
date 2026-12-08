@@ -36,6 +36,7 @@ import {
   ViewedStore,
   type ViewState,
 } from '../../app/review/viewedFiles'
+import { suggestionBlock, withSuggestion } from '../../app/review/suggestion'
 import { confirm, type PickItem } from '../../app/ui'
 import type { DiffSide, ForgeClient, PendingReviewApi, ReviewThread } from '../../forge/types'
 import type { RepoModel } from '../../repo/repoModel'
@@ -45,7 +46,7 @@ import { openRangeDiff, openRangeFileDiff, revisionOf, revisionUri } from '../di
 import { NO_THREADS, threadCounts } from '../../app/review/reviewFileTree'
 import type { ReviewFiles, ReviewFilesSource } from './reviewFilesView'
 import type { RequestsSource, ReviewedRequest } from './requestsView'
-import { ReviewNote, threadContext, threadLabel } from './reviewNote'
+import { ReviewNote, threadContext, threadLabel, UnsentNote } from './reviewNote'
 
 export const REVIEW_CONTROLLER_ID = 'ukemi-review'
 const REVIEWING_CONTEXT = 'ukemi.reviewing'
@@ -225,9 +226,11 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       'ukemi.review.submit': () => this.submit(),
       'ukemi.review.discard': () => this.discard(),
       'ukemi.review.addComment': (reply) => this.addComment(reply as vscode.CommentReply),
+      'ukemi.review.suggestChange': (reply) => this.suggestChange(reply as vscode.CommentReply),
+      'ukemi.review.addUnsent': (note) => this.addUnsent(note as UnsentNote),
       'ukemi.review.editComment': (note) => this.editComment(note as ReviewNote),
       'ukemi.review.saveComment': (note) => this.saveComment(note as ReviewNote),
-      'ukemi.review.cancelEdit': (note) => this.cancelEdit(note as ReviewNote),
+      'ukemi.review.cancelEdit': (note) => this.cancelEdit(note as ReviewNote | UnsentNote),
       'ukemi.review.deleteComment': (note) => this.deleteComment(note as ReviewNote),
       'ukemi.review.resolveThread': (thread) =>
         this.setResolved(thread as vscode.CommentThread, true),
@@ -950,14 +953,70 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     return thread
   }
 
+  // VS Code empties and closes the comment box after any of its buttons, so the text and the
+  // commented head lines come back as a comment being edited in the thread.
+  private async suggestChange(reply: vscode.CommentReply): Promise<void> {
+    const session = this.session
+    if (!session?.api || !reply) {
+      return
+    }
+    const block = await this.suggestionFor(session, reply.thread)
+    const text = block === null ? reply.text : withSuggestion(reply.text, block)
+    if (text.trim() === '') {
+      return
+    }
+    const thread = reply.thread
+    thread.comments = [...thread.comments, new UnsentNote(text, thread)]
+    thread.canReply = false
+    thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded
+  }
+
+  private async suggestionFor(
+    session: Session,
+    thread: vscode.CommentThread,
+  ): Promise<string | null> {
+    const range = thread.range
+    const place = range ? await this.placeOf(session, thread.uri) : null
+    if (!range || place?.side !== 'right') {
+      void this.env().ui.warn(
+        'Ukemi: a suggestion replaces lines of the head. Comment on the new side of the diff to suggest a change.',
+      )
+      return null
+    }
+    const document = await vscode.workspace.openTextDocument(thread.uri)
+    const last = Math.min(lastLine(range), document.lineCount - 1)
+    const lines = Array.from(
+      { length: last - range.start.line + 1 },
+      (_, offset) => document.lineAt(range.start.line + offset).text,
+    )
+    const kind = (await this.client(session.model))?.kind ?? 'github'
+    return suggestionBlock(lines, kind)
+  }
+
+  private async addUnsent(note: UnsentNote): Promise<void> {
+    if (note instanceof UnsentNote) {
+      await this.addComment({ thread: note.parent, text: note.text })
+    }
+  }
+
   private editComment(note: ReviewNote): void {
     if (note?.source.isDraft) {
       note.setEditing(true)
     }
   }
 
-  private cancelEdit(note: ReviewNote): void {
-    note?.setEditing(false)
+  private cancelEdit(note: ReviewNote | UnsentNote): void {
+    if (!(note instanceof UnsentNote)) {
+      note?.setEditing(false)
+      return
+    }
+    const thread = note.parent
+    thread.comments = thread.comments.filter((comment) => comment !== note)
+    if (thread.comments.length === 0) {
+      thread.dispose()
+      return
+    }
+    thread.canReply = true
   }
 
   private async saveComment(note: ReviewNote): Promise<void> {

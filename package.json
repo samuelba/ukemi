@@ -446,6 +446,16 @@
         "category": "Ukemi"
       },
       {
+        "command": "ukemi.review.suggestChange",
+        "title": "Suggest a Change",
+        "category": "Ukemi"
+      },
+      {
+        "command": "ukemi.review.addUnsent",
+        "title": "Add to Review",
+        "category": "Ukemi"
+      },
+      {
         "command": "ukemi.review.editComment",
         "title": "Edit Comment",
         "category": "Ukemi",
@@ -2031,7 +2041,12 @@
       "comments/commentThread/context": [
         {
           "command": "ukemi.review.addComment",
-          "group": "inline",
+          "group": "inline@1",
+          "when": "commentController == ukemi-review"
+        },
+        {
+          "command": "ukemi.review.suggestChange",
+          "group": "inline@2",
           "when": "commentController == ukemi-review"
         }
       ],
@@ -2069,6 +2084,16 @@
           "command": "ukemi.review.saveComment",
           "group": "inline@2",
           "when": "commentController == ukemi-review && comment == draft"
+        },
+        {
+          "command": "ukemi.review.cancelEdit",
+          "group": "inline@1",
+          "when": "commentController == ukemi-review && comment == unsent"
+        },
+        {
+          "command": "ukemi.review.addUnsent",
+          "group": "inline@2",
+          "when": "commentController == ukemi-review && comment == unsent"
         }
       ],
       "commandPalette": [
@@ -2150,6 +2175,14 @@
         },
         {
           "command": "ukemi.review.addComment",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.suggestChange",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.review.addUnsent",
           "when": "false"
         },
         {
