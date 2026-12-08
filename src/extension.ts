@@ -23,6 +23,7 @@ import { errorMessage } from './util/logger'
 import { BookmarksView } from './vscode/bookmarksView'
 import { editorFileCommands } from './vscode/commands/editorCommands'
 import { registerAll } from './vscode/commands/register'
+import { ReviewController } from './vscode/review/reviewController'
 import { viewCommands } from './vscode/commands/viewCommands'
 import { vscodeSettings } from './vscode/config'
 import { ConflictDecorator } from './vscode/conflictDecorations'
@@ -141,6 +142,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
       () => env,
       install,
       () => fileHistoryView,
+      (model, target) => reviewController.start(model, target),
     ),
     suggestions: new DescriptionSuggestions(
       [...cliSuggesters(settings), new LanguageModelSuggester(settings)],
@@ -152,6 +154,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
       await vscode.commands.executeCommand(command, args)
     }),
   )
+  const reviewController = new ReviewController(() => env, context.workspaceState)
   const conflictDecorator = new ConflictDecorator(registry)
   const revisionFileSystem = new RevisionFileSystem(registry)
   const inlineBlame = new InlineBlame(registry, logger)
@@ -173,6 +176,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     new RepoStatusBar(registry),
     registerConflictLenses(registry),
     conflictDecorator,
+    reviewController,
     workspacesView,
     operationsView,
     fileHistoryView,
@@ -215,6 +219,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     ...operationCommands(env),
     ...fileHistoryCommands(env),
     ...inlineBlame.commands(),
+    ...reviewController.commands(),
     'ukemi.evolution.follow': () => {
       if (!selection.isFollowing) {
         selection.toggleFollow(evolutionView.currentSelection())
@@ -240,6 +245,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     )
   }
   await registry.discover()
+  void reviewController.restore()
   return { registry }
 }
 

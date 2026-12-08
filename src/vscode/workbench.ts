@@ -1,6 +1,8 @@
 import { join } from 'node:path'
 import * as vscode from 'vscode'
 import type { CommandEnv, Workbench } from '../app/commands/context'
+import type { ReviewTarget } from '../app/review/reviewSession'
+import type { RepoModel } from '../repo/repoModel'
 import { openCleanupPanel } from './cleanupPanel'
 import { openCommitDiff, openFileAtRevision, openFileDiff, openVersionDiff } from './diff'
 import type { FileHistoryView } from './fileHistoryView'
@@ -19,6 +21,7 @@ export function vscodeWorkbench(
   env: () => CommandEnv,
   installJj: () => Promise<void>,
   fileHistory: () => FileHistoryView,
+  startReview: (model: RepoModel, target: ReviewTarget) => Promise<void>,
 ): Workbench {
   return {
     openFileDiff,
@@ -61,5 +64,6 @@ export function vscodeWorkbench(
     openFolder: async () => {
       await vscode.commands.executeCommand('workbench.action.files.openFolder')
     },
+    startReview,
   }
 }

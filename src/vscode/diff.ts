@@ -11,6 +11,7 @@ import {
   fileAtRevision,
   fileDiffSides,
   interdiffText,
+  rangeDiffEntries,
   revisionBytes,
   versionDiffEntries,
   versionDiffTitle,
@@ -198,6 +199,20 @@ export async function openVersionDiff(
     'vscode.changes',
     versionDiffTitle(commit, from, to),
     changesResources(model.root, entries),
+  )
+}
+
+export async function openRangeDiff(
+  model: RepoModel,
+  title: string,
+  fromCommitId: string,
+  toCommitId: string,
+  files: readonly ChangedFile[],
+) {
+  await vscode.commands.executeCommand(
+    'vscode.changes',
+    title,
+    changesResources(model.root, rangeDiffEntries(fromCommitId, toCommitId, files)),
   )
 }
 

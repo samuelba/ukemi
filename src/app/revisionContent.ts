@@ -70,14 +70,23 @@ export async function versionDiffEntries(
   const files = sameParents(from.parents, to.parents)
     ? await model.repo.diffFiles(from.commitId, to.commitId)
     : []
+  return rangeDiffEntries(from.commitId, to.commitId, files)
+}
+
+// The files changed from one commit to another, each side read at its commit.
+export function rangeDiffEntries(
+  fromCommitId: string,
+  toCommitId: string,
+  files: readonly ChangedFile[],
+): DiffEntry[] {
   return files.map((file) => ({
     path: file.path,
     ...(file.status === 'added'
       ? {}
-      : { left: { kind: 'revision' as const, commitId: from.commitId, path: file.sourcePath } }),
+      : { left: { kind: 'revision' as const, commitId: fromCommitId, path: file.sourcePath } }),
     ...(file.status === 'removed'
       ? {}
-      : { right: { kind: 'revision' as const, commitId: to.commitId, path: file.path } }),
+      : { right: { kind: 'revision' as const, commitId: toCommitId, path: file.path } }),
   }))
 }
 

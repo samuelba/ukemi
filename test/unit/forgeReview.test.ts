@@ -1,0 +1,351 @@
+import { describe, expect, test } from 'vitest'
+import { GithubClient } from '../../src/forge/github'
+import { MAX_THREAD_PAGES, parseThreadsPage } from '../../src/forge/githubReview'
+import { GitlabClient } from '../../src/forge/gitlab'
+import { DISCUSSIONS_PER_PAGE, reviewThreadsOf } from '../../src/forge/gitlabReview'
+import type { HttpFetch } from '../../src/forge/types'
+
+function respondWith(respond: (url: string, body: unknown) => unknown, urls: string[] = []) {
+  const fetch: HttpFetch = async (url, init) => {
+    urls.push(url)
+    const body = typeof init.body === 'string' ? JSON.parse(init.body) : null
+    return new Response(JSON.stringify(respond(url, body)), { status: 200 })
+  }
+  return fetch
+}
+
+function githubThread(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'T1',
+    isResolved: false,
+    isOutdated: false,
+    path: 'src/a.ts',
+    diffSide: 'RIGHT',
+    subjectType: 'LINE',
+    line: 12,
+    startLine: null,
+    originalLine: 10,
+    originalStartLine: null,
+    comments: {
+      nodes: [
+        {
+          id: 'C1',
+          body: 'Why?',
+          createdAt: '2026-01-02T03:04:05Z',
+          url: 'https://github.com/o/r/pull/7#discussion_r1',
+          author: { login: 'alice' },
+        },
+      ],
+    },
+    ...overrides,
+  }
+}
+
+function githubPage(nodes: unknown[], next: string | null = null) {
+  return {
+    data: {
+      repository: {
+        pullRequest: {
+          headRefOid: 'h'.repeat(40),
+          reviewThreads: {
+            pageInfo: { hasNextPage: next !== null, endCursor: next },
+            nodes,
+          },
+        },
+      },
+    },
+  }
+}
+
+describe('GitHub review threads', () => {
+  test('reads a line thread with its comments', () => {
+    const { threads, next } = parseThreadsPage(githubPage([githubThread()]), 7)
+
+    expect(next).toBeNull()
+    expect(threads).toEqual([
+      {
+        id: 'T1',
+        path: 'src/a.ts',
+        oldPath: null,
+        side: 'right',
+        startLine: 12,
+        line: 12,
+        isResolved: false,
+        isOutdated: false,
+        comments: [
+          {
+            id: 'C1',
+            author: 'alice',
+            body: 'Why?',
+            createdAt: '2026-01-02T03:04:05Z',
+            url: 'https://github.com/o/r/pull/7#discussion_r1',
+          },
+        ],
+      },
+    ])
+  })
+
+  test('keeps the original lines of an outdated thread and drops the lines of a file thread', () => {
+    const { threads } = parseThreadsPage(
+      githubPage([
+        githubThread({
+          isOutdated: true,
+          diffSide: 'LEFT',
+          line: null,
+          originalLine: 9,
+          originalStartLine: 7,
+        }),
+        githubThread({ id: 'T2', subjectType: 'FILE', line: null, originalLine: null }),
+        githubThread({ id: 'T3', startLine: 10, comments: { nodes: [] } }),
+      ]),
+      7,
+    )
+
+    expect(threads.map(({ side, startLine, line }) => ({ side, startLine, line }))).toEqual([
+      { side: 'left', startLine: 7, line: 9 },
+      { side: 'right', startLine: null, line: null },
+      { side: 'right', startLine: 10, line: 12 },
+    ])
+  })
+
+  test('never pairs a current line with an original start line', () => {
+    const { threads } = parseThreadsPage(
+      githubPage([githubThread({ line: 12, startLine: null, originalStartLine: 3 })]),
+      7,
+    )
+
+    expect(threads[0]).toMatchObject({ startLine: 12, line: 12 })
+  })
+
+  test('tells when a thread has more comments than were read', () => {
+    const page = parseThreadsPage(
+      githubPage([githubThread({ comments: { pageInfo: { hasNextPage: true }, nodes: [] } })]),
+      7,
+    )
+
+    expect(page.hasMoreComments).toBe(true)
+  })
+
+  test('reports a missing pull request', () => {
+    expect(() => parseThreadsPage({ data: { repository: { pullRequest: null } } }, 99)).toThrow(
+      /no pull request #99/,
+    )
+  })
+
+  test('tells when there are more pages of threads than it reads', async () => {
+    let page = 0
+    const client = new GithubClient(
+      'github.com',
+      'o/r',
+      't',
+      respondWith(() => githubPage([githubThread({ id: `T${page++}` })], `c${page}`)),
+    )
+
+    const result = await client.reviewThreads(7)
+
+    expect(result.isTruncated).toBe(true)
+    expect(result.threads).toHaveLength(MAX_THREAD_PAGES)
+  })
+
+  test('follows the pages of threads', async () => {
+    const cursors: unknown[] = []
+    const client = new GithubClient(
+      'github.com',
+      'o/r',
+      't',
+      respondWith((_url, body) => {
+        const after = (body as { variables: { after: string | null } }).variables.after
+        cursors.push(after)
+        return after === null
+          ? githubPage([githubThread()], 'c1')
+          : githubPage([githubThread({ id: 'T2' })])
+      }),
+    )
+
+    const { headSha, threads, isTruncated } = await client.reviewThreads(7)
+
+    expect(threads.map((thread) => thread.id)).toEqual(['T1', 'T2'])
+    expect(cursors).toEqual([null, 'c1'])
+    expect(headSha).toBe('h'.repeat(40))
+    expect(isTruncated).toBe(false)
+  })
+})
+
+function note(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 11,
+    body: 'Rename this',
+    created_at: '2026-01-02T03:04:05Z',
+    system: false,
+    resolvable: true,
+    resolved: false,
+    author: { username: 'carol' },
+    position: {
+      position_type: 'text',
+      old_path: 'src/old.ts',
+      new_path: 'src/a.ts',
+      old_line: null,
+      new_line: 5,
+      head_sha: 'h1',
+    },
+    ...overrides,
+  }
+}
+
+const MR_URL = 'https://gitlab.com/g/r/-/merge_requests/3'
+
+describe('GitLab review threads', () => {
+  test('reads a diff discussion on the new side', () => {
+    const [thread] = reviewThreadsOf([{ id: 'D1', notes: [note()] }] as never, 'h1', MR_URL)
+
+    expect(thread).toEqual({
+      id: 'D1',
+      path: 'src/a.ts',
+      oldPath: 'src/old.ts',
+      side: 'right',
+      startLine: 5,
+      line: 5,
+      isResolved: false,
+      isOutdated: false,
+      comments: [
+        {
+          id: '11',
+          author: 'carol',
+          body: 'Rename this',
+          createdAt: '2026-01-02T03:04:05Z',
+          url: `${MR_URL}#note_11`,
+        },
+      ],
+    })
+  })
+
+  test('reads old-side, multi-line, file, resolved and outdated discussions', () => {
+    const threads = reviewThreadsOf(
+      [
+        {
+          id: 'old',
+          notes: [
+            note({
+              position: {
+                old_path: 'a',
+                new_path: 'a',
+                old_line: 4,
+                new_line: null,
+                head_sha: 'h1',
+              },
+            }),
+          ],
+        },
+        {
+          id: 'range',
+          notes: [
+            note({
+              position: {
+                old_path: 'a',
+                new_path: 'a',
+                new_line: 9,
+                head_sha: 'h0',
+                line_range: { start: { new_line: 6 }, end: { new_line: 9 } },
+              },
+              resolved: true,
+            }),
+          ],
+        },
+        {
+          id: 'file',
+          notes: [note({ position: { position_type: 'file', old_path: 'a', new_path: 'a' } })],
+        },
+      ] as never,
+      'h1',
+      MR_URL,
+    )
+
+    expect(
+      threads.map(({ id, side, startLine, line, isResolved, isOutdated }) => ({
+        id,
+        side,
+        startLine,
+        line,
+        isResolved,
+        isOutdated,
+      })),
+    ).toEqual([
+      { id: 'old', side: 'left', startLine: 4, line: 4, isResolved: false, isOutdated: false },
+      { id: 'range', side: 'right', startLine: 6, line: 9, isResolved: true, isOutdated: true },
+      {
+        id: 'file',
+        side: 'right',
+        startLine: null,
+        line: null,
+        isResolved: false,
+        isOutdated: false,
+      },
+    ])
+  })
+
+  test('skips image comments and puts a position without lines on the new side', () => {
+    const threads = reviewThreadsOf(
+      [
+        { id: 'image', notes: [note({ position: { position_type: 'image', new_path: 'a.png' } })] },
+        { id: 'bare', notes: [note({ position: { position_type: 'text', new_path: 'a' } })] },
+      ] as never,
+      'h1',
+      MR_URL,
+    )
+
+    expect(threads.map(({ id, side, line }) => ({ id, side, line }))).toEqual([
+      { id: 'bare', side: 'right', line: null },
+    ])
+  })
+
+  test('skips general comments and system notes', () => {
+    const threads = reviewThreadsOf(
+      [
+        { id: 'general', notes: [note({ position: null })] },
+        { id: 'system', notes: [note({ system: true })] },
+        { id: 'mixed', notes: [note({ system: true }), note({ id: 12 })] },
+      ] as never,
+      'h1',
+      MR_URL,
+    )
+
+    expect(threads.map((thread) => [thread.id, thread.comments.length])).toEqual([['mixed', 1]])
+  })
+
+  test('reads the discussions page by page against the request head', async () => {
+    const urls: string[] = []
+    const full = Array.from({ length: DISCUSSIONS_PER_PAGE }, (_, index) => ({
+      id: `D${index}`,
+      notes: [note({ id: index })],
+    }))
+    const client = new GitlabClient(
+      'gitlab.com',
+      'g/r',
+      't',
+      respondWith((url) => {
+        if (url.endsWith('/merge_requests/3')) {
+          return {
+            iid: 3,
+            title: 'Fix',
+            web_url: MR_URL,
+            state: 'opened',
+            source_branch: 'fix',
+            target_branch: 'main',
+            source_project_id: 1,
+            target_project_id: 1,
+            sha: 'h2',
+          }
+        }
+        return /[?&]page=1$/.test(url) ? full : [{ id: 'last', notes: [note()] }]
+      }, urls),
+    )
+
+    const { headSha, threads, isTruncated } = await client.reviewThreads(3)
+
+    expect(headSha).toBe('h2')
+    expect(isTruncated).toBe(false)
+    expect(threads).toHaveLength(DISCUSSIONS_PER_PAGE + 1)
+    expect(threads.every((thread) => thread.isOutdated)).toBe(true)
+    expect(urls.filter((url) => url.includes('/discussions'))).toHaveLength(2)
+  })
+})

@@ -200,6 +200,19 @@ async function removeRequestRemote(
   await forgetRequestRemote(repo.root, step.name)
 }
 
+// Removes a remote Ukemi added for requests, with the commits only it held.
+export async function dropRequestRemote(repo: JjRepo, name: string): Promise<void> {
+  const remotes = await repo.remotes()
+  const isMissing = !remotes.some((remote) => remote.name === name)
+  const abandonCommitIds = isMissing ? [] : await repo.commitIds(requestRemoteAbandonRevset(name))
+  await removeRequestRemote(repo, {
+    kind: 'removeRequestRemote',
+    name,
+    isMissing,
+    abandonCommitIds,
+  })
+}
+
 export async function applyCleanupSteps(
   repo: JjRepo,
   steps: readonly CleanupStep[],

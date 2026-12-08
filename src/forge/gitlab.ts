@@ -20,7 +20,14 @@ import {
   type OpenRequest,
   type RequestHead,
   type RequestLifecycle,
+  type ReviewThreads,
 } from './types'
+import {
+  DISCUSSIONS_PER_PAGE,
+  discussionsSchema,
+  MAX_DISCUSSION_PAGES,
+  reviewThreadsOf,
+} from './gitlabReview'
 import {
   checkoutMergeRequestSchema,
   headRepository,
@@ -514,6 +521,32 @@ export class GitlabClient implements ForgeClient {
       }
     }
     return states
+  }
+
+  async reviewThreads(number: number): Promise<ReviewThreads> {
+    const mr = checkoutMergeRequestSchema.parse(
+      await this.call(this.projectUrl(`/merge_requests/${number}`)),
+    )
+    const discussions: z.infer<typeof discussionsSchema> = []
+    let isTruncated = true
+    for (let page = 1; page <= MAX_DISCUSSION_PAGES; page++) {
+      const body = await this.call(
+        this.projectUrl(
+          `/merge_requests/${number}/discussions?per_page=${DISCUSSIONS_PER_PAGE}&page=${page}`,
+        ),
+      )
+      const listed = discussionsSchema.parse(body)
+      discussions.push(...listed)
+      if (listed.length < DISCUSSIONS_PER_PAGE) {
+        isTruncated = false
+        break
+      }
+    }
+    return {
+      headSha: mr.sha ?? null,
+      threads: reviewThreadsOf(discussions, mr.sha ?? '', mr.web_url),
+      isTruncated,
+    }
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

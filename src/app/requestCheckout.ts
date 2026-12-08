@@ -8,6 +8,7 @@ import { readRequestRemotes, recordRemoteRequest } from '../repo/requestRemotes'
 import { errorMessage } from '../util/logger'
 import type { CommandEnv } from './commands/context'
 import { showForgeMissing } from './forgeMissing'
+import { previousChange, type PreviousChange, type ReviewTarget } from './review/reviewSession'
 import { confirm, type PickItem } from './ui'
 
 const OPEN_REQUEST_LIMIT = 50
@@ -18,6 +19,12 @@ interface CheckoutRemote {
   add: boolean
   // Ukemi added it for an earlier request, so this request's head joins its fetch list.
   isRecorded: boolean
+}
+
+interface Checkout {
+  commitId: string
+  previous: PreviousChange | null
+  reviewChangeId: string | null
 }
 
 interface RequestPick extends PickItem {
@@ -216,7 +223,7 @@ async function applyCheckout(
   target: ForgeTarget,
   head: RequestHead,
   remote: CheckoutRemote,
-): Promise<string> {
+): Promise<Checkout> {
   // Recorded first, so a background fetch never sees the new remote unscoped.
   if (remote.add || remote.isRecorded) {
     await recordRemoteRequest(
@@ -235,8 +242,35 @@ async function applyCheckout(
     await model.repo.fetch({ remote: target.remote, branches: [head.baseBranch] })
   }
   const commitId = await fetchedHead(model, head, remote.name)
+  await model.repo.snapshot()
+  const [current] = await model.repo.log('@', 1)
   await model.repo.newChange([commitId])
-  return commitId
+  const [review] = await model.repo.log('@', 1)
+  return {
+    commitId,
+    previous: current ? previousChange(current) : null,
+    reviewChangeId: review?.changeId ?? null,
+  }
+}
+
+function reviewTarget(
+  target: ForgeTarget,
+  head: RequestHead,
+  remote: CheckoutRemote,
+  checkout: Checkout,
+): ReviewTarget {
+  return {
+    number: head.number,
+    title: head.title,
+    url: head.url,
+    headSha: checkout.commitId,
+    headBranch: head.headBranch,
+    baseBranch: head.baseBranch,
+    headRemote: remote.name,
+    baseRemote: target.remote,
+    previous: checkout.previous,
+    reviewChangeId: checkout.reviewChangeId,
+  }
 }
 
 async function loadHead(
@@ -279,17 +313,18 @@ export async function checkOutRequest(env: CommandEnv, model: RepoModel): Promis
   if (!head || !remote) {
     return
   }
-  const commitId = await env.operations.run(`Check out #${head.number}`, model, () =>
+  const checkout = await env.operations.run(`Check out #${head.number}`, model, () =>
     applyCheckout(model, target, head, remote),
   )
-  if (commitId === undefined) {
+  if (checkout === undefined) {
     return
   }
-  if (head.headSha && commitId !== head.headSha) {
+  if (head.headSha && checkout.commitId !== head.headSha) {
     void env.ui.warn(
       `Ukemi: the fetched head of #${head.number} differs from the forge's. The request may have changed meanwhile; fetch again to update it.`,
     )
-    return
+  } else {
+    void env.ui.info(`Ukemi: checked out #${head.number} "${head.title}" in a new change.`)
   }
-  void env.ui.info(`Ukemi: checked out #${head.number} "${head.title}" in a new change.`)
+  await env.workbench.startReview?.(model, reviewTarget(target, head, remote, checkout))
 }

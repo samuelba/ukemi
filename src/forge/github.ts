@@ -27,7 +27,10 @@ import {
   type OpenRequest,
   type RequestHead,
   type RequestLifecycle,
+  type ReviewThread,
+  type ReviewThreads,
 } from './types'
+import { MAX_THREAD_PAGES, parseThreadsPage, REVIEW_THREADS_QUERY } from './githubReview'
 import {
   MAX_OPEN_REQUESTS,
   OPEN_PULLS_QUERY,
@@ -451,6 +454,27 @@ export class GithubClient implements ForgeClient {
       return new Map()
     }
     return parsePullStates(await this.graphql(pullStatesQuery(wanted), {}))
+  }
+
+  async reviewThreads(number: number): Promise<ReviewThreads> {
+    const threads: ReviewThread[] = []
+    let headSha: string | null = null
+    let isTruncated = false
+    let after: string | null = null
+    for (let page = 0; page < MAX_THREAD_PAGES; page++) {
+      const result = parseThreadsPage(
+        await this.graphql(REVIEW_THREADS_QUERY, { number, after }),
+        number,
+      )
+      threads.push(...result.threads)
+      headSha = result.headSha
+      isTruncated ||= result.hasMoreComments
+      after = result.next
+      if (!after) {
+        return { headSha, threads, isTruncated }
+      }
+    }
+    return { headSha, threads, isTruncated: true }
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import type { CleanupSelection } from '../../shared/cleanup'
 import type { CommandEnv } from '../../src/app/commands/context'
+import type { ReviewTarget } from '../../src/app/review/reviewSession'
 import { requestCommands } from '../../src/app/commands/requestCommands'
 import { Operations } from '../../src/app/operations'
 import type { RequestHead } from '../../src/forge/types'
@@ -105,11 +106,13 @@ describe('check out request', () => {
   const FORK_URL = 'https://github.com/bob/r.git'
   let headSha: string
   let warnings: string[]
+  let reviews: ReviewTarget[]
   let savedGitConfig: string | undefined
 
   beforeEach(() => {
     headSha = git(join(fixture.dir, 'seed'), 'rev-parse', 'feat').trim()
     warnings = []
+    reviews = []
     // The fork's forge URL leads to the local bare repository.
     savedGitConfig = process.env.GIT_CONFIG_GLOBAL
     const gitConfig = join(fixture.dir, 'gitconfig')
@@ -178,6 +181,11 @@ describe('check out request', () => {
           return undefined
         },
       },
+      workbench: {
+        startReview: async (_model: RepoModel, target: ReviewTarget) => {
+          reviews.push(target)
+        },
+      },
     } as unknown as CommandEnv
     await requestCommands(env)['ukemi.request.checkout']?.()
   }
@@ -195,6 +203,28 @@ describe('check out request', () => {
     expect(remoteBookmarks()).not.toContain('other@bob')
     expect(await readRequestRemotes(root)).toEqual([
       { name: 'bob', url: FORK_URL, requests: [{ number: 7, headBranch: 'feat' }] },
+    ])
+  })
+
+  test('starts a review of the checked-out head that remembers the previous change', async () => {
+    jj(root, 'describe', '-m', 'my work')
+    const changeId = jj(root, 'log', '--no-graph', '-r', '@', '-T', 'change_id').trim()
+
+    await runCheckout({})
+
+    expect(reviews).toEqual([
+      {
+        number: 7,
+        title: 'Fix',
+        url: 'https://github.com/o/r/pull/7',
+        headSha,
+        headBranch: 'feat',
+        baseBranch: 'main',
+        headRemote: 'bob',
+        baseRemote: 'origin',
+        previous: { changeId, parentIds: [expect.any(String)] },
+        reviewChangeId: jj(root, 'log', '--no-graph', '-r', '@', '-T', 'change_id').trim(),
+      },
     ])
   })
 

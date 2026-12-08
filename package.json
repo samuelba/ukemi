@@ -317,6 +317,42 @@
         "icon": "$(git-pull-request)"
       },
       {
+        "command": "ukemi.review.menu",
+        "title": "Review Actions…",
+        "category": "Ukemi",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "ukemi.review.showChanges",
+        "title": "Review: Show Changes",
+        "category": "Ukemi",
+        "icon": "$(diff-multiple)"
+      },
+      {
+        "command": "ukemi.review.showCommits",
+        "title": "Review: Show Commits…",
+        "category": "Ukemi",
+        "icon": "$(git-commit)"
+      },
+      {
+        "command": "ukemi.review.refresh",
+        "title": "Review: Refresh",
+        "category": "Ukemi",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "ukemi.review.openOnForge",
+        "title": "Review: Open on Forge",
+        "category": "Ukemi",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "ukemi.review.end",
+        "title": "Review: End Review",
+        "category": "Ukemi",
+        "icon": "$(close)"
+      },
+      {
         "command": "ukemi.cleanup",
         "title": "Clean Up…",
         "category": "Ukemi",
@@ -1765,6 +1801,30 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "ukemi.review.menu",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.showChanges",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.showCommits",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.refresh",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.openOnForge",
+          "when": "ukemi.reviewing"
+        },
+        {
+          "command": "ukemi.review.end",
+          "when": "ukemi.reviewing"
+        },
         {
           "command": "ukemi.commit.new",
           "when": "false"

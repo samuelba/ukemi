@@ -39,6 +39,40 @@ export interface RequestHead extends OpenRequest {
 
 export type RequestLifecycle = 'open' | 'merged' | 'closed'
 
+// Left is the old side of the request's diff, right the new one.
+export type DiffSide = 'left' | 'right'
+
+export interface ReviewComment {
+  id: string
+  author: string | null
+  body: string
+  createdAt: string
+  url: string | null
+}
+
+export interface ReviewThreads {
+  // The head the forge places the threads against.
+  headSha: string | null
+  threads: ReviewThread[]
+  // More threads or comments than Ukemi reads.
+  isTruncated: boolean
+}
+
+export interface ReviewThread {
+  id: string
+  path: string
+  // The file's path before a rename, when the forge says.
+  oldPath: string | null
+  side: DiffSide
+  // 1-based lines of the side's file. Null for a comment on the whole file.
+  startLine: number | null
+  line: number | null
+  isResolved: boolean
+  // Written on an earlier head; the lines are those of that head.
+  isOutdated: boolean
+  comments: ReviewComment[]
+}
+
 export interface ForgeClient {
   readonly kind: ForgeKind
   readonly host: string
@@ -54,6 +88,8 @@ export interface ForgeClient {
   requestHead?(number: number): Promise<RequestHead>
   // Requests the forge does not know are left out.
   requestStates?(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>>
+  // The comment threads on the request's diff. General comments are left out.
+  reviewThreads?(number: number): Promise<ReviewThreads>
 }
 
 export type HttpFetch = (url: string, init: RequestInit) => Promise<Response>

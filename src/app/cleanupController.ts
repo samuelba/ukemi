@@ -1,4 +1,3 @@
-import type { Commit } from '../../shared/model'
 import type { CommitView } from '../../shared/protocol'
 import type {
   CleanupHostMessage,
@@ -11,6 +10,7 @@ import { applyCleanupSteps, loadCleanup } from '../repo/loadCleanup'
 import type { RepoModel } from '../repo/repoModel'
 import { errorMessage } from '../util/logger'
 import type { CommandEnv } from './commands/context'
+import { commitView } from './commitView'
 import type { PanelChannel, PanelHandler } from './panel'
 
 // Loads the clean-up snapshot into the panel and applies the selection. Returns the message handler.
@@ -63,24 +63,6 @@ export function cleanupController(
         await openCleanupDiff(env, model, message.commitId)
         return
     }
-  }
-}
-
-function commitView(commit: Commit): CommitView {
-  return {
-    ...commit,
-    row: {
-      id: commit.commitId,
-      column: 0,
-      width: 1,
-      incoming: [],
-      outgoing: [],
-      passThrough: [],
-    },
-    edges: [],
-    isTrunk: false,
-    isBehindTrunk: false,
-    requests: [],
   }
 }
 
