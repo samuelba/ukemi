@@ -423,6 +423,16 @@ describe.skipIf(process.platform === 'win32')('install.sh', () => {
       expect(existsSync(appDir())).toBe(false)
     })
 
+    test('ignores the empty folders a removed package leaves behind', () => {
+      publishLinux('1.0.0')
+      mkdirSync(join(root, 'system/Ukemi/resources/app.asar.unpacked/dist'), { recursive: true })
+
+      const result = run()
+
+      expect(result.status).toBe(0)
+      expect(readFileSync(appProgram(), 'utf8')).toBe(program('1.0.0'))
+    })
+
     describe('an AppImage install of earlier versions', () => {
       test('is moved to the unpacked app', () => {
         installAppImage('0.17.0')
