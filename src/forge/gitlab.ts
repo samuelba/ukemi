@@ -20,6 +20,8 @@ import {
   type OpenRequest,
   type RequestHead,
   type RequestLifecycle,
+  type RequestList,
+  type RequestOverview,
   type PendingReviewApi,
   type ReviewThreads,
 } from './types'
@@ -38,6 +40,9 @@ import {
   MAX_OPEN_MERGE_REQUESTS,
   mergeRequestHead,
   mergeRequestLifecycle,
+  mergeRequestOverview,
+  mergeRequestOverviewSchema,
+  myMergeRequestsQuery,
   openMergeRequest,
   sourceProjectSchema,
 } from './gitlabCheckout'
@@ -488,6 +493,18 @@ export class GitlabClient implements ForgeClient {
       ),
     )
     return z.array(checkoutMergeRequestSchema).parse(body).map(openMergeRequest)
+  }
+
+  async listMyRequests(list: RequestList, limit: number): Promise<OpenRequest[]> {
+    const count = Math.max(1, Math.min(limit, MAX_OPEN_MERGE_REQUESTS))
+    const userId = await this.currentUserId()
+    const body = await this.call(this.projectUrl(myMergeRequestsQuery(list, userId, count)))
+    return z.array(checkoutMergeRequestSchema).parse(body).map(openMergeRequest)
+  }
+
+  async requestOverview(number: number): Promise<RequestOverview> {
+    const body = await this.call(this.projectUrl(`/merge_requests/${number}`))
+    return mergeRequestOverview(mergeRequestOverviewSchema.parse(body))
   }
 
   async requestHead(number: number): Promise<RequestHead> {

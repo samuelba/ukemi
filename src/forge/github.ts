@@ -29,6 +29,8 @@ import {
   type PendingReviewApi,
   type RequestHead,
   type RequestLifecycle,
+  type RequestList,
+  type RequestOverview,
   type ReviewThread,
   type ReviewThreads,
 } from './types'
@@ -47,7 +49,12 @@ import {
 } from './githubReview'
 import {
   MAX_OPEN_REQUESTS,
+  MY_PULLS_QUERY,
+  myPullsSearch,
   OPEN_PULLS_QUERY,
+  parseMyPulls,
+  parsePullOverview,
+  PULL_OVERVIEW_QUERY,
   parseOpenPulls,
   parsePullHead,
   parsePullStates,
@@ -460,6 +467,16 @@ export class GithubClient implements ForgeClient {
   async listOpenRequests(limit: number): Promise<OpenRequest[]> {
     const count = Math.max(1, Math.min(limit, MAX_OPEN_REQUESTS))
     return parseOpenPulls(await this.graphql(OPEN_PULLS_QUERY, { count }))
+  }
+
+  async listMyRequests(list: RequestList, limit: number): Promise<OpenRequest[]> {
+    const count = Math.max(1, Math.min(limit, MAX_OPEN_REQUESTS))
+    const query = myPullsSearch(`${this.owner}/${this.name}`, list)
+    return parseMyPulls(await this.graphql(MY_PULLS_QUERY, { query, count }, false))
+  }
+
+  async requestOverview(number: number): Promise<RequestOverview> {
+    return parsePullOverview(await this.graphql(PULL_OVERVIEW_QUERY, { number }), number)
   }
 
   async requestHead(number: number): Promise<RequestHead> {

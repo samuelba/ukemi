@@ -65,6 +65,16 @@ export async function fetchReviewHead(
   }
 }
 
+// A review started over another one keeps the way back to the change before the first, when the
+// new one started from the first one's change or left the working copy where it was.
+export function carryPrevious(current: ReviewTarget | null, next: ReviewTarget): ReviewTarget {
+  if (!current?.previous) {
+    return next
+  }
+  const fromCurrent = next.previous === null || next.previous.changeId === current.reviewChangeId
+  return fromCurrent ? { ...next, previous: current.previous } : next
+}
+
 export type ReturnResult = 'returned' | 'divergent' | 'gone'
 
 // Edits the change again. A change that turned immutable gets a new change on it, and one jj

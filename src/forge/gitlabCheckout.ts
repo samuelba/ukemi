@@ -1,5 +1,12 @@
 import { z } from 'zod'
-import type { HeadRepository, OpenRequest, RequestHead, RequestLifecycle } from './types'
+import type {
+  HeadRepository,
+  OpenRequest,
+  RequestHead,
+  RequestLifecycle,
+  RequestList,
+  RequestOverview,
+} from './types'
 
 export const MAX_OPEN_MERGE_REQUESTS = 100
 
@@ -30,6 +37,7 @@ export function openMergeRequest(mr: CheckoutMergeRequest): OpenRequest {
   return {
     number: mr.iid,
     title: mr.title,
+    url: mr.web_url,
     author: mr.author?.username ?? null,
     isDraft: mr.draft ?? mr.work_in_progress ?? false,
     headBranch: mr.source_branch,
@@ -55,7 +63,6 @@ export function mergeRequestHead(
 ): RequestHead {
   return {
     ...openMergeRequest(mr),
-    url: mr.web_url,
     headSha: mr.sha ?? '',
     headRepository: repository,
   }
@@ -66,4 +73,39 @@ export function mergeRequestLifecycle(state: string): RequestLifecycle {
     return 'merged'
   }
   return state === 'closed' ? 'closed' : 'open'
+}
+
+const USER_FILTER: Readonly<Record<RequestList, string>> = {
+  assigned: 'assignee_id',
+  reviewing: 'reviewer_id',
+  authored: 'author_id',
+}
+
+export function myMergeRequestsQuery(list: RequestList, userId: number, count: number): string {
+  return `/merge_requests?state=opened&${USER_FILTER[list]}=${userId}&order_by=updated_at&sort=desc&per_page=${count}`
+}
+
+const usersSchema = z.array(z.object({ username: z.string() })).nullish()
+
+export const mergeRequestOverviewSchema = checkoutMergeRequestSchema.extend({
+  description: z.string().nullish(),
+  created_at: z.string(),
+  labels: z.array(z.string()).nullish(),
+  assignees: usersSchema,
+  reviewers: usersSchema,
+})
+
+export function mergeRequestOverview(
+  mr: z.infer<typeof mergeRequestOverviewSchema>,
+): RequestOverview {
+  const names = (users: z.infer<typeof usersSchema>) => (users ?? []).map((user) => user.username)
+  return {
+    ...openMergeRequest(mr),
+    state: mergeRequestLifecycle(mr.state),
+    body: mr.description ?? '',
+    createdAt: mr.created_at,
+    labels: mr.labels ?? [],
+    assignees: names(mr.assignees),
+    reviewers: names(mr.reviewers),
+  }
 }

@@ -14,7 +14,7 @@ import {
   settleDrafts,
   submitReview,
 } from '../../app/review/reviewDrafts'
-import { endReview, fetchReviewHead, movedHead } from '../../app/review/reviewFlow'
+import { carryPrevious, endReview, fetchReviewHead, movedHead } from '../../app/review/reviewFlow'
 import {
   anchorThreads,
   draftCount,
@@ -43,6 +43,7 @@ import { errorMessage } from '../../util/logger'
 import { mapLimited } from '../../util/mapLimited'
 import { openRangeDiff, openRangeFileDiff, revisionOf, revisionUri } from '../diff'
 import type { ReviewFiles, ReviewFilesSource } from './reviewFilesView'
+import type { RequestsSource, ReviewedRequest } from './requestsView'
 import { ReviewNote, threadContext, threadLabel } from './reviewNote'
 
 export const REVIEW_CONTROLLER_ID = 'ukemi-review'
@@ -125,7 +126,7 @@ function headAnchors(session: Session): ThreadAnchor[] {
 
 // Shows a checked-out request: its full diff, its review threads in the editors, and a status bar
 // entry with the review's actions. One review at a time, kept across reloads of the window.
-export class ReviewController implements vscode.Disposable, ReviewFilesSource {
+export class ReviewController implements vscode.Disposable, ReviewFilesSource, RequestsSource {
   private readonly comments = vscode.comments.createCommentController(
     REVIEW_CONTROLLER_ID,
     'Pull Request Review',
@@ -144,6 +145,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource {
   private readonly viewed: ViewedStore
   private readonly filesChanged = new vscode.EventEmitter<void>()
   readonly onDidChangeFiles = this.filesChanged.event
+  readonly onDidChangeReview = this.filesChanged.event
   private readonly ranges: vscode.CommentingRangeProvider = {
     provideCommentingRanges: (document) =>
       this.guard('find the lines to comment on', () => this.commentingRanges(document)),
@@ -176,8 +178,9 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource {
 
   async start(model: RepoModel, target: ReviewTarget): Promise<void> {
     this.cancelRestore()
+    const current = this.session?.model.root === model.root ? this.session.target : null
     this.clear()
-    if (await this.open(model, target)) {
+    if (await this.open(model, carryPrevious(current, target))) {
       await this.showChanges(false)
     }
   }
@@ -308,6 +311,11 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource {
       )
       return forgeViewStates(review.files, new Map())
     }
+  }
+
+  reviewedRequest(): ReviewedRequest | null {
+    const session = this.session
+    return session ? { root: session.model.root, number: session.target.number } : null
   }
 
   reviewFiles(): ReviewFiles | null {
@@ -628,6 +636,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource {
       ...(viewedCount(session.viewStates) > 0
         ? [{ label: '$(diff-multiple) Show All Changes', run: () => this.showChanges(true) }]
         : []),
+      { label: '$(info) Show Overview', run: () => this.showOverview() },
       { label: '$(git-commit) Show Commits…', run: () => this.showCommits() },
       ...(session.api ? [{ label: '$(check-all) Submit Review…', run: () => this.submit() }] : []),
       ...(session.api && draftCount(session.review.threads) > 0
@@ -696,6 +705,18 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource {
     }
     const files = await session.model.repo.files(picked.commit.commitId)
     await env.workbench.openCommitDiff(session.model, commitView(picked.commit), files)
+  }
+
+  private async showOverview(): Promise<void> {
+    const session = this.session
+    if (session) {
+      const { model, target } = session
+      await vscode.commands.executeCommand('ukemi.requests.openOverview', {
+        root: model.root,
+        number: target.number,
+        title: target.title,
+      })
+    }
   }
 
   private async openOnForge(): Promise<void> {

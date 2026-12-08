@@ -62,6 +62,7 @@ describe('GitHub checkout lookups', () => {
       {
         number: 12,
         title: 'Fix it',
+        url: 'https://github.com/o/r/pull/12',
         author: 'bob',
         isDraft: false,
         headBranch: 'fix',

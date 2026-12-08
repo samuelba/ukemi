@@ -223,6 +223,7 @@ async function applyCheckout(
   target: ForgeTarget,
   head: RequestHead,
   remote: CheckoutRemote,
+  moveWorkingCopy: boolean,
 ): Promise<Checkout> {
   // Recorded first, so a background fetch never sees the new remote unscoped.
   if (remote.add || remote.isRecorded) {
@@ -242,6 +243,9 @@ async function applyCheckout(
     await model.repo.fetch({ remote: target.remote, branches: [head.baseBranch] })
   }
   const commitId = await fetchedHead(model, head, remote.name)
+  if (!moveWorkingCopy) {
+    return { commitId, previous: null, reviewChangeId: null }
+  }
   await model.repo.snapshot()
   const [current] = await model.repo.log('@', 1)
   await model.repo.newChange([commitId])
@@ -291,9 +295,20 @@ async function loadHead(
   }
 }
 
-// Fetches a request's head and starts a new change on it. A request from a fork gets a remote of
-// its own, after the user agrees.
-export async function checkOutRequest(env: CommandEnv, model: RepoModel): Promise<void> {
+export interface CheckoutOptions {
+  // Asked for when left out.
+  number?: number
+  // False fetches the request for review and leaves the working copy where it is.
+  moveWorkingCopy: boolean
+}
+
+// Fetches a request's head and starts a new change on it, then reviews it. A request from a fork
+// gets a remote of its own, after the user agrees.
+export async function checkOutRequest(
+  env: CommandEnv,
+  model: RepoModel,
+  options: CheckoutOptions = { moveWorkingCopy: true },
+): Promise<void> {
   const target = await env.forge.target(model)
   if (!target) {
     await showForgeMissing(model, env)
@@ -304,7 +319,7 @@ export async function checkOutRequest(env: CommandEnv, model: RepoModel): Promis
     void env.ui.warn('Ukemi: sign-in was cancelled.')
     return
   }
-  const number = await pickRequest(env, client, target)
+  const number = options.number ?? (await pickRequest(env, client, target))
   if (number === undefined) {
     return
   }
@@ -313,8 +328,11 @@ export async function checkOutRequest(env: CommandEnv, model: RepoModel): Promis
   if (!head || !remote) {
     return
   }
-  const checkout = await env.operations.run(`Check out #${head.number}`, model, () =>
-    applyCheckout(model, target, head, remote),
+  const { moveWorkingCopy } = options
+  const checkout = await env.operations.run(
+    `${moveWorkingCopy ? 'Check out' : 'Fetch'} #${head.number}`,
+    model,
+    () => applyCheckout(model, target, head, remote, moveWorkingCopy),
   )
   if (checkout === undefined) {
     return
@@ -323,7 +341,7 @@ export async function checkOutRequest(env: CommandEnv, model: RepoModel): Promis
     void env.ui.warn(
       `Ukemi: the fetched head of #${head.number} differs from the forge's. The request may have changed meanwhile; fetch again to update it.`,
     )
-  } else {
+  } else if (moveWorkingCopy) {
     void env.ui.info(`Ukemi: checked out #${head.number} "${head.title}" in a new change.`)
   }
   await env.workbench.startReview?.(model, reviewTarget(target, head, remote, checkout))

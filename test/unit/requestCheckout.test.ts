@@ -1,5 +1,7 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
+import type { CommandEnv } from '../../src/app/commands/context'
 import {
+  checkOutRequest,
   forkCloneUrl,
   forkRemoteName,
   parseRequestReference,
@@ -8,7 +10,9 @@ import {
 import type { ForgeTarget } from '../../src/forge/detect'
 import { fetchArgLists } from '../../src/jj/fetchPlan'
 import { classifyRequestRemotes } from '../../src/repo/cleanupItems'
+import type { RepoModel } from '../../src/repo/repoModel'
 import { remoteHeads, withoutRemote, withRemoteRequest } from '../../src/repo/requestRemotes'
+import { makeTempDir } from '../helpers/jjFixture'
 
 const github: ForgeTarget = {
   kind: 'github',
@@ -226,5 +230,72 @@ describe('classifyRequestRemotes', () => {
 
     expect(item).toMatchObject({ isMissing: true, checked: true })
     expect(item?.detail).toMatch(/points elsewhere/)
+  })
+})
+
+describe('checkOutRequest', () => {
+  function setup() {
+    const calls: string[] = []
+    const started: unknown[] = []
+    const head = {
+      number: 7,
+      title: 'Fix',
+      author: 'ann',
+      isDraft: false,
+      headBranch: 'fix',
+      baseBranch: 'main',
+      isFork: false,
+      url: 'https://github.com/o/r/pull/7',
+      headSha: 'h1',
+      headRepository: null,
+    }
+    const model = {
+      root: makeTempDir().dir,
+      repo: {
+        remotes: async () => [],
+        fetch: async () => {
+          calls.push('fetch')
+        },
+        commitIds: async () => ['h1'],
+        snapshot: async () => {
+          calls.push('snapshot')
+        },
+        log: async () => [],
+        newChange: async () => {
+          calls.push('new')
+        },
+      },
+    } as unknown as RepoModel
+    const env = {
+      forge: {
+        target: async () => github,
+        client: async () => ({ requestHead: async () => head }),
+      },
+      ui: { progress: async <T>(_title: string, task: () => Promise<T>) => task(), info: vi.fn() },
+      operations: {
+        run: async <T>(_title: string, _model: unknown, task: () => Promise<T>) => task(),
+      },
+      workbench: { startReview: async (_model: unknown, target: unknown) => started.push(target) },
+    } as unknown as CommandEnv
+    return { env, model, calls, started }
+  }
+
+  test('fetches a request for review without moving the working copy', async () => {
+    const { env, model, calls, started } = setup()
+
+    await checkOutRequest(env, model, { number: 7, moveWorkingCopy: false })
+
+    expect(calls).toEqual(['fetch'])
+    expect(started).toEqual([
+      expect.objectContaining({ number: 7, headSha: 'h1', previous: null, reviewChangeId: null }),
+    ])
+  })
+
+  test('starts a new change on the head when checking out', async () => {
+    const { env, model, calls } = setup()
+
+    await checkOutRequest(env, model, { number: 7, moveWorkingCopy: true })
+
+    expect(calls).toEqual(['fetch', 'snapshot', 'new'])
   })
 })

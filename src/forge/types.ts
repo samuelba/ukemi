@@ -16,6 +16,7 @@ export type NativeStackResult = 'created' | 'extended' | 'unchanged' | 'unavaila
 export interface OpenRequest {
   number: number
   title: string
+  url: string
   author: string | null
   isDraft: boolean
   headBranch: string
@@ -31,13 +32,25 @@ export interface HeadRepository {
 }
 
 export interface RequestHead extends OpenRequest {
-  url: string
   headSha: string
   // Null when the fork was deleted. GitLab leaves it out for a request from the same project.
   headRepository: HeadRepository | null
 }
 
 export type RequestLifecycle = 'open' | 'merged' | 'closed'
+
+// The open requests of the signed-in user: assigned to them, waiting for their review, or theirs.
+export type RequestList = 'assigned' | 'reviewing' | 'authored'
+
+export interface RequestOverview extends OpenRequest {
+  state: RequestLifecycle
+  // Markdown.
+  body: string
+  createdAt: string
+  labels: string[]
+  assignees: string[]
+  reviewers: string[]
+}
 
 // Left is the old side of the request's diff, right the new one.
 export type DiffSide = 'left' | 'right'
@@ -122,6 +135,8 @@ export interface ForgeClient {
   commitCi?(commitId: string): Promise<CommitCi | null>
   // Every author's open requests, newest first.
   listOpenRequests?(limit: number): Promise<OpenRequest[]>
+  listMyRequests?(list: RequestList, limit: number): Promise<OpenRequest[]>
+  requestOverview?(number: number): Promise<RequestOverview>
   requestHead?(number: number): Promise<RequestHead>
   // Requests the forge does not know are left out.
   requestStates?(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>>

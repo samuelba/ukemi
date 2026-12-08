@@ -25,6 +25,7 @@ import { editorFileCommands } from './vscode/commands/editorCommands'
 import { registerAll } from './vscode/commands/register'
 import { ReviewController } from './vscode/review/reviewController'
 import { ReviewFilesView } from './vscode/review/reviewFilesView'
+import { RequestsView } from './vscode/review/requestsView'
 import { viewCommands } from './vscode/commands/viewCommands'
 import { vscodeSettings } from './vscode/config'
 import { ConflictDecorator } from './vscode/conflictDecorations'
@@ -157,6 +158,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
   )
   const reviewController = new ReviewController(() => env, context.workspaceState)
   const reviewFilesView = new ReviewFilesView(reviewController)
+  const requestsView = new RequestsView(() => env, reviewController)
   const conflictDecorator = new ConflictDecorator(registry)
   const revisionFileSystem = new RevisionFileSystem(registry)
   const inlineBlame = new InlineBlame(registry, logger)
@@ -180,6 +182,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     conflictDecorator,
     reviewController,
     reviewFilesView,
+    requestsView,
     workspacesView,
     operationsView,
     fileHistoryView,
@@ -224,6 +227,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<UkemiA
     ...inlineBlame.commands(),
     ...reviewController.commands(),
     ...reviewFilesView.commands(),
+    ...requestsView.commands(),
     'ukemi.evolution.follow': () => {
       if (!selection.isFollowing) {
         selection.toggleFollow(evolutionView.currentSelection())
