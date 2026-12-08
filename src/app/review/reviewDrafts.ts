@@ -136,7 +136,7 @@ export async function discardReview(
     env.ui,
     `Discard the review of #${number}?`,
     'Discard',
-    `Its ${pendingLabel(drafts)} are deleted on the forge.`,
+    `Its ${pendingLabel(drafts)} are deleted.`,
   )
   return agreed && discardDrafts(env, api, number)
 }
@@ -159,7 +159,7 @@ export async function settleDrafts(
   const choice = await env.ui.ask(
     'warning',
     `#${number} has ${pendingLabel(drafts)}.`,
-    { detail: 'Only you see them until the review is submitted. Drafts kept stay on the forge.' },
+    { detail: 'Only you see them until you submit the review. Kept drafts stay for later.' },
     SUBMIT,
     DISCARD,
     KEEP,

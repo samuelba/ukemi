@@ -336,25 +336,25 @@
       },
       {
         "command": "ukemi.review.showChanges",
-        "title": "Review: Show Changes",
+        "title": "Show Review Changes",
         "category": "Ukemi",
         "icon": "$(diff-multiple)"
       },
       {
         "command": "ukemi.review.showAllChanges",
-        "title": "Review: Show All Changes",
+        "title": "Show All Review Changes",
         "category": "Ukemi",
         "icon": "$(files)"
       },
       {
         "command": "ukemi.requests.refresh",
-        "title": "Requests: Refresh",
+        "title": "Refresh Requests",
         "category": "Ukemi",
         "icon": "$(refresh)"
       },
       {
         "command": "ukemi.requests.signIn",
-        "title": "Requests: Sign In",
+        "title": "Sign In to GitHub or GitLab",
         "category": "Ukemi"
       },
       {
@@ -377,66 +377,66 @@
       },
       {
         "command": "ukemi.requests.openOnForge",
-        "title": "Open on Forge",
+        "title": "Open in Browser",
         "category": "Ukemi",
         "icon": "$(link-external)"
       },
       {
         "command": "ukemi.review.viewAsTree",
-        "title": "Review: View Files as Tree",
+        "title": "View Review Files as Tree",
         "category": "Ukemi",
         "icon": "$(list-tree)"
       },
       {
         "command": "ukemi.review.viewAsList",
-        "title": "Review: View Files as List",
+        "title": "View Review Files as List",
         "category": "Ukemi",
         "icon": "$(list-flat)"
       },
       {
         "command": "ukemi.review.markViewed",
-        "title": "Review: Mark File as Viewed",
+        "title": "Mark File as Viewed",
         "category": "Ukemi",
         "icon": "$(pass)"
       },
       {
         "command": "ukemi.review.markNotViewed",
-        "title": "Review: Mark File as Not Viewed",
+        "title": "Mark File as Not Viewed",
         "category": "Ukemi",
         "icon": "$(pass-filled)"
       },
       {
         "command": "ukemi.review.openFile",
-        "title": "Review: Open File Changes",
+        "title": "Open File Changes",
         "category": "Ukemi"
       },
       {
         "command": "ukemi.review.showCommits",
-        "title": "Review: Show Commits…",
+        "title": "Show Review Commits…",
         "category": "Ukemi",
         "icon": "$(git-commit)"
       },
       {
         "command": "ukemi.review.refresh",
-        "title": "Review: Refresh",
+        "title": "Refresh Review",
         "category": "Ukemi",
         "icon": "$(refresh)"
       },
       {
         "command": "ukemi.review.openOnForge",
-        "title": "Review: Open on Forge",
+        "title": "Open Review in Browser",
         "category": "Ukemi",
         "icon": "$(link-external)"
       },
       {
         "command": "ukemi.review.submit",
-        "title": "Review: Submit Review…",
+        "title": "Submit Review…",
         "category": "Ukemi",
         "icon": "$(check-all)"
       },
       {
         "command": "ukemi.review.discard",
-        "title": "Review: Discard Review",
+        "title": "Discard Review…",
         "category": "Ukemi",
         "icon": "$(discard)"
       },
@@ -497,7 +497,7 @@
       },
       {
         "command": "ukemi.review.end",
-        "title": "Review: End Review",
+        "title": "End Review",
         "category": "Ukemi",
         "icon": "$(close)"
       },
@@ -1522,9 +1522,14 @@
       ],
       "view/title": [
         {
+          "command": "ukemi.request.checkout",
+          "when": "view == ukemi.requests",
+          "group": "navigation@0"
+        },
+        {
           "command": "ukemi.requests.refresh",
           "when": "view == ukemi.requests",
-          "group": "navigation"
+          "group": "navigation@1"
         },
         {
           "command": "ukemi.openCommitDiff",
@@ -1624,7 +1629,7 @@
         {
           "command": "ukemi.review.showAllChanges",
           "when": "view == ukemi.reviewFiles",
-          "group": "navigation@2"
+          "group": "1_review@1"
         },
         {
           "command": "ukemi.review.menu",
@@ -1680,7 +1685,7 @@
         },
         {
           "command": "ukemi.requests.review",
-          "when": "view == ukemi.requests && viewItem =~ /^request/",
+          "when": "view == ukemi.requests && viewItem == request",
           "group": "1_review@1"
         },
         {
@@ -2178,11 +2183,11 @@
         },
         {
           "command": "ukemi.review.submit",
-          "when": "ukemi.reviewing"
+          "when": "ukemi.review.canWrite"
         },
         {
           "command": "ukemi.review.discard",
-          "when": "ukemi.reviewing"
+          "when": "ukemi.review.hasDrafts"
         },
         {
           "command": "ukemi.review.addComment",

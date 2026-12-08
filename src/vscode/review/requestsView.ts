@@ -80,7 +80,11 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
       this.tree,
       this.change,
       this.overviews,
-      vscode.authentication.onDidChangeSessions(() => this.refresh()),
+      vscode.authentication.onDidChangeSessions((event) => {
+        if (event.provider.id.startsWith('github')) {
+          this.refresh()
+        }
+      }),
       env().registry.onDidChange(() => {
         if ((this.env().registry.activeModel?.root ?? null) !== this.root) {
           this.refresh()
@@ -157,7 +161,7 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
       ]
     }
     if (!client.listMyRequests) {
-      return [message(list, 'This forge cannot list requests.')]
+      return [message(list, 'This server cannot list requests.')]
     }
     try {
       const requests = await client.listMyRequests(list, LISTED_REQUESTS)

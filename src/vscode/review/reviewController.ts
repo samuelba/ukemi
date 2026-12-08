@@ -40,12 +40,19 @@ export const REVIEW_CONTROLLER_ID = 'ukemi-review'
 const REVIEWING_CONTEXT = 'ukemi.reviewing'
 // The view state of the request's file in the active editor; unset for any other editor.
 const ACTIVE_FILE_CONTEXT = 'ukemi.review.activeFile'
+// Whether the review takes comments, and whether it has drafts to submit or discard.
+const CAN_WRITE_CONTEXT = 'ukemi.review.canWrite'
+const HAS_DRAFTS_CONTEXT = 'ukemi.review.hasDrafts'
 const STATE_KEY = 'ukemi.review'
 const HEAD_CHECK_MS = 5 * 60_000
 const DISK_SYNC_DELAY_MS = 500
 const DISK_SYNC_MAX_WAIT_MS = 3000
 const FETCH_AND_REFRESH = 'Fetch and Refresh'
 const SHOW_ALL = 'Show All Changes'
+
+function setContext(key: string, value: unknown): void {
+  void vscode.commands.executeCommand('setContext', key, value)
+}
 
 interface MenuItem extends PickItem {
   run: () => Promise<void>
@@ -267,7 +274,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     })
     this.session = session
     void this.state.update(STATE_KEY, { root: model.root, target })
-    void vscode.commands.executeCommand('setContext', REVIEWING_CONTEXT, true)
+    setContext(REVIEWING_CONTEXT, true)
     await this.render(session)
     void this.guard('check the head', () => this.checkHead())
     return this.session === session
@@ -293,7 +300,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     const session = this.session
     const path = session ? this.fileInEditor(session) : null
     const state = session && path ? (session.viewStates.get(path) ?? 'unviewed') : undefined
-    void vscode.commands.executeCommand('setContext', ACTIVE_FILE_CONTEXT, state)
+    setContext(ACTIVE_FILE_CONTEXT, state)
   }
 
   private async markInEditor(resource: unknown, isViewed: boolean): Promise<void> {
@@ -387,6 +394,8 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       'Click for the review actions',
     ].join('\n')
     this.item.show()
+    setContext(CAN_WRITE_CONTEXT, session.api !== null)
+    setContext(HAS_DRAFTS_CONTEXT, session.api !== null && drafts > 0)
   }
 
   private clear(): void {
@@ -400,7 +409,9 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     this.refreshRanges()
     this.item.hide()
     void this.state.update(STATE_KEY, undefined)
-    void vscode.commands.executeCommand('setContext', REVIEWING_CONTEXT, false)
+    setContext(REVIEWING_CONTEXT, false)
+    setContext(CAN_WRITE_CONTEXT, false)
+    setContext(HAS_DRAFTS_CONTEXT, false)
   }
 
   private async menu(): Promise<void> {
