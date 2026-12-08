@@ -113,7 +113,17 @@ export async function submitReview(
   if (body === undefined) {
     return false
   }
-  return forgeAction(env, `Submit the review of #${number}`, () => api.submit(picked.verdict, body))
+  const submitted = await forgeAction(env, `Submit the review of #${number}`, () =>
+    api.submit(picked.verdict, body),
+  )
+  if (submitted) {
+    void env.ui.info(`Ukemi: submitted the review of #${number}.`)
+  }
+  return submitted
+}
+
+function discardDrafts(env: CommandEnv, api: PendingReviewApi, number: number): Promise<boolean> {
+  return forgeAction(env, `Discard the review of #${number}`, () => api.discard())
 }
 
 export async function discardReview(
@@ -128,11 +138,11 @@ export async function discardReview(
     'Discard',
     `Its ${pendingLabel(drafts)} are deleted on the forge.`,
   )
-  return agreed && forgeAction(env, `Discard the review of #${number}`, () => api.discard())
+  return agreed && discardDrafts(env, api, number)
 }
 
 const SUBMIT = 'Submit Review…'
-const DISCARD = 'Discard'
+const DISCARD = 'Discard Drafts'
 const KEEP = 'Keep as Drafts'
 
 // Before a review ends: its drafts are submitted, discarded or kept on the forge. False keeps
@@ -158,7 +168,7 @@ export async function settleDrafts(
     case SUBMIT:
       return submitReview(env, api, number, drafts)
     case DISCARD:
-      return discardReview(env, api, number, drafts)
+      return discardDrafts(env, api, number)
     case KEEP:
       return true
     default:

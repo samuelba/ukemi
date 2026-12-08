@@ -101,10 +101,18 @@ function setup(answers: Answers, fails = false) {
     discard: vi.fn(async () => undefined),
   } as unknown as PendingReviewApi
   const errors: string[] = []
+  const infos: string[] = []
+  const asked: string[] = []
   const env = {
     ui: {
-      ask: async (_level: string, _text: string, _options: unknown, ...actions: string[]) =>
-        actions.find((action) => action === answers.ask),
+      ask: async (_level: string, text: string, _options: unknown, ...actions: string[]) => {
+        asked.push(text)
+        return actions.find((action) => action === answers.ask)
+      },
+      info: async (text: string) => {
+        infos.push(text)
+        return undefined
+      },
       pick: async <T extends { label: string }>(items: T[]) =>
         items.find((item) => item.label.includes(answers.pick ?? '?')),
       input: async () => answers.input,
@@ -115,15 +123,16 @@ function setup(answers: Answers, fails = false) {
       },
     },
   } as unknown as CommandEnv
-  return { api, env, errors }
+  return { api, env, errors, infos, asked }
 }
 
 describe('submitReview', () => {
   test('submits the picked verdict with the summary', async () => {
-    const { api, env } = setup({ pick: 'Approve', input: 'LGTM' })
+    const { api, env, infos } = setup({ pick: 'Approve', input: 'LGTM' })
 
     expect(await submitReview(env, api, 7, 2)).toBe(true)
     expect(api.submit).toHaveBeenCalledWith('approve', 'LGTM')
+    expect(infos).toEqual(['Ukemi: submitted the review of #7.'])
   })
 
   test('stops when the user cancels the verdict or the summary', async () => {
@@ -152,7 +161,7 @@ describe('settleDrafts', () => {
 
   test('keeps, discards or submits the drafts', async () => {
     const keep = setup({ ask: 'Keep as Drafts' })
-    const discard = setup({ ask: 'Discard' })
+    const discard = setup({ ask: 'Discard Drafts' })
     const submit = setup({ ask: 'Submit Review…', pick: 'Comment', input: '' })
 
     expect(await settleDrafts(keep.env, keep.api, 7, 1)).toBe(true)
@@ -160,6 +169,7 @@ describe('settleDrafts', () => {
     expect(await settleDrafts(submit.env, submit.api, 7, 1)).toBe(true)
     expect(keep.api.discard).not.toHaveBeenCalled()
     expect(discard.api.discard).toHaveBeenCalled()
+    expect(discard.asked).toHaveLength(1)
     expect(submit.api.submit).toHaveBeenCalledWith('comment', '')
   })
 

@@ -73,6 +73,7 @@ const HEAD_CHECK_MS = 5 * 60_000
 const DISK_SYNC_DELAY_MS = 500
 const DISK_SYNC_MAX_WAIT_MS = 3000
 const FILE_READS_AT_ONCE = 8
+const VIEWED_WRITES_AT_ONCE = 4
 const FETCH_AND_REFRESH = 'Fetch and Refresh'
 const SHOW_ALL = 'Show All Changes'
 
@@ -96,6 +97,8 @@ interface Session {
   stopWatching: () => void
   // Reactions given or taken back since the threads were loaded, by comment.
   reactionEdits: Map<string, Reaction[]>
+  // Counts the loads of the threads, so only the latest one shows.
+  threadLoads: number
 }
 
 interface MenuItem extends PickItem {
@@ -227,7 +230,6 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
   async start(model: RepoModel, target: ReviewTarget): Promise<void> {
     this.cancelRestore()
     const current = this.session?.model.root === model.root ? this.session.target : null
-    this.clear()
     if (await this.open(model, carryPrevious(current, target))) {
       await this.showChanges(false)
     }
@@ -308,7 +310,9 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
   private async open(model: RepoModel, target: ReviewTarget): Promise<boolean> {
     const review = await this.load(model, target)
     if (!review) {
-      await this.state.update(STATE_KEY, undefined)
+      if (!this.session) {
+        await this.state.update(STATE_KEY, undefined)
+      }
       return false
     }
     const client = await this.client(model)
@@ -329,6 +333,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       isNotifying: false,
       fetching: null,
       reactionEdits: new Map(),
+      threadLoads: 0,
       stopWatching: model.onDidChange(() =>
         this.diskSync.schedule(DISK_SYNC_DELAY_MS, DISK_SYNC_MAX_WAIT_MS),
       ),
@@ -385,48 +390,65 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     }
   }
 
-  // Shows the marks at once and takes them back when the forge refuses them.
+  // Shows the marks at once and takes back the ones the forge refuses.
   async setViewed(paths: readonly string[], isViewed: boolean): Promise<void> {
     const session = this.session
     if (!session) {
       return
     }
-    const previous = session.viewStates
-    session.viewStates = new Map(previous)
-    paths.forEach((path) => session.viewStates.set(path, isViewed ? 'viewed' : 'unviewed'))
+    const wanted: ViewState = isViewed ? 'viewed' : 'unviewed'
+    const before = new Map(paths.map((path) => [path, session.viewStates.get(path) ?? 'unviewed']))
+    session.viewStates = new Map([
+      ...session.viewStates,
+      ...paths.map((path) => [path, wanted] as const),
+    ])
     this.viewsChanged(session)
-    try {
-      await this.saveViewed(session, paths, isViewed)
-    } catch (error: unknown) {
-      if (this.session === session) {
-        session.viewStates = previous
-        this.viewsChanged(session)
-      }
-      void this.env().ui.error(`Ukemi: could not mark the file as viewed: ${errorMessage(error)}`)
+    const { failed, error } = await this.saveViewed(session, paths, isViewed)
+    if (failed.length === 0) {
+      return
     }
+    if (this.session === session) {
+      const restored = failed
+        .filter((path) => session.viewStates.get(path) === wanted)
+        .map((path) => [path, before.get(path) ?? 'unviewed'] as const)
+      session.viewStates = new Map([...session.viewStates, ...restored])
+      this.viewsChanged(session)
+    }
+    const what = failed.length === 1 ? failed[0] : `${failed.length} files`
+    void this.env().ui.error(
+      `Ukemi: could not mark ${what} as ${isViewed ? 'viewed' : 'not viewed'}: ${errorMessage(error)}`,
+    )
   }
 
   private async saveViewed(
     session: Session,
     paths: readonly string[],
     isViewed: boolean,
-  ): Promise<void> {
+  ): Promise<{ failed: readonly string[]; error: unknown }> {
     const { model, target, review } = session
     if (!session.viewsOnForge) {
       const changes = paths.map((path) => [
         path,
         isViewed ? (review.hunks.get(path)?.fingerprint ?? '') : null,
       ])
-      await this.viewed.set(requestKey(model, target), Object.fromEntries(changes))
-      return
+      return this.viewed.set(requestKey(model, target), Object.fromEntries(changes)).then(
+        () => ({ failed: [], error: null }),
+        (error: unknown) => ({ failed: paths, error }),
+      )
     }
     const client = await this.client(model)
-    if (!client?.setFileViewed) {
-      throw new Error('sign in to the forge first')
+    const setFileViewed = client?.setFileViewed?.bind(client)
+    if (!setFileViewed) {
+      return { failed: paths, error: new Error('sign in to GitHub or GitLab first') }
     }
-    for (const path of paths) {
-      await client.setFileViewed(target.number, path, isViewed)
-    }
+    const errors = await mapLimited(paths, VIEWED_WRITES_AT_ONCE, (path) =>
+      setFileViewed(target.number, path, isViewed).then(
+        () => null,
+        (error: unknown) => ({ path, error }),
+      ),
+    )
+    const failures = errors.filter((failure) => failure !== null)
+    return { failed: failures.map((failure) => failure.path), error: failures[0]?.error }
   }
 
   // The request's file a document shows: a revision of its head or fork point, or the file on disk.
@@ -587,7 +609,10 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
   private headFile(session: Session, path: string): Promise<Buffer | null> {
     let loading = session.headFiles.get(path)
     if (!loading) {
-      loading = session.model.repo.fileContent(session.review.headCommitId, path).catch(() => null)
+      loading = session.model.repo.fileContent(session.review.headCommitId, path).catch(() => {
+        session.headFiles.delete(path)
+        return null
+      })
       session.headFiles.set(path, loading)
     }
     return loading
@@ -846,6 +871,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     session.viewStates = viewStates
     session.headFiles = new Map()
     session.reactionEdits = new Map()
+    session.threadLoads += 1
     this.filesChanged.fire()
     void this.state.update(STATE_KEY, { root: session.model.root, target })
     await this.render(session)
@@ -928,24 +954,25 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     )
   }
 
-  private async reloadThreads(session: Session): Promise<void> {
-    const review = session.review
+  private async reloadThreads(session: Session): Promise<boolean> {
+    const load = ++session.threadLoads
     const client = await this.client(session.model)
     const loaded = await loadReviewThreads(
       client,
       session.target.number,
       session.review.headCommitId,
     )
-    if (!this.isCurrent(session, review)) {
-      return
+    if (this.session !== session || session.threadLoads !== load) {
+      return true
     }
     if (loaded.threadsError) {
       void this.env().ui.warn(`Ukemi: could not reload the review comments: ${loaded.threadsError}`)
-      return
+      return false
     }
-    session.review = { ...review, ...loaded }
+    session.review = { ...session.review, ...loaded }
     session.reactionEdits = new Map()
     await this.render(session)
+    return true
   }
 
   private async addComment(reply: vscode.CommentReply): Promise<void> {
@@ -1217,8 +1244,11 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       return
     }
     const drafts = draftCount(session.review.threads)
-    if (await submitReview(this.env(), session.api, session.target.number, drafts)) {
-      await this.reloadThreads(session)
+    if (
+      (await submitReview(this.env(), session.api, session.target.number, drafts)) &&
+      !(await this.reloadThreads(session))
+    ) {
+      await this.reload(session, session.target)
     }
   }
 
