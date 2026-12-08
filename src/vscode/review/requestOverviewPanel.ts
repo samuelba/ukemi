@@ -36,10 +36,14 @@ function escapeHtml(text: string): string {
 // runs and no form posts; the webview leaves out command links.
 function page(body: string): string {
   const csp =
-    "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; form-action 'none'"
+    "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
   return `<!DOCTYPE html><html><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <style>${STYLE}</style></head><body>${body}</body></html>`
+}
+
+function note(text: string): string {
+  return `<p><em>${escapeHtml(text)}</em></p>`
 }
 
 async function render(markdown: string): Promise<string> {
@@ -79,16 +83,19 @@ export class RequestOverviewPanels implements vscode.Disposable {
           this.panels.delete(key)
         }
       })
+      panel.webview.html = page('<p>Loading…</p>')
     }
-    panel.webview.html = page('<p>Loading…</p>')
-    panel.webview.html = page(await render(await this.markdown(ref)))
+    const html = page(await this.body(ref))
+    if (this.panels.get(key) === panel) {
+      panel.webview.html = html
+    }
   }
 
-  private async markdown(ref: RequestRef): Promise<string> {
+  private async body(ref: RequestRef): Promise<string> {
     const env = this.env()
     const model = env.registry.modelFor(ref.root)
     if (!model) {
-      return '_The repository of this request is no longer open._'
+      return note('The repository of this request is no longer open.')
     }
     try {
       const [target, client] = await Promise.all([
@@ -96,11 +103,11 @@ export class RequestOverviewPanels implements vscode.Disposable {
         env.forge.client(model, true),
       ])
       if (!target || !client?.requestOverview) {
-        return '_Sign in to the forge to see this request._'
+        return note('Sign in to GitHub or GitLab to see this request.')
       }
-      return overviewMarkdown(await client.requestOverview(ref.number), target.kind)
+      return await render(overviewMarkdown(await client.requestOverview(ref.number), target.kind))
     } catch (error: unknown) {
-      return `Could not load #${ref.number}: ${errorMessage(error)}`
+      return note(`Could not load #${ref.number}: ${errorMessage(error)}`)
     }
   }
 
