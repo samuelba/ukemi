@@ -2,12 +2,12 @@ import * as vscode from 'vscode'
 import { z } from 'zod'
 import type { CommandEnv, Handler } from '../../app/commands/context'
 import { checkOutRequest } from '../../app/requestCheckout'
+import { LISTED_REQUESTS } from '../../forge/requestLimit'
 import type { OpenRequest, RequestList } from '../../forge/types'
 import { errorMessage } from '../../util/logger'
 import { RequestOverviewPanels, type RequestRef } from './requestOverviewPanel'
 
 export const REQUESTS_VIEW = 'ukemi.requests'
-const LIST_LIMIT = 50
 // Lists older than this are read again when the view shows.
 const STALE_MS = 5 * 60_000
 
@@ -23,7 +23,7 @@ export interface ReviewedRequest {
 }
 
 export interface RequestsSource {
-  readonly onDidChangeReview: vscode.Event<void>
+  readonly onDidChange: vscode.Event<void>
   reviewedRequest(): ReviewedRequest | null
 }
 
@@ -86,7 +86,7 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
           this.refresh()
         }
       }),
-      source.onDidChangeReview(() => this.change.fire(undefined)),
+      source.onDidChange(() => this.change.fire(undefined)),
       this.tree.onDidChangeVisibility(({ visible }) => {
         if (visible && Date.now() - this.loadedAt > STALE_MS) {
           this.refresh()
@@ -160,7 +160,7 @@ export class RequestsView implements vscode.TreeDataProvider<RequestNode>, vscod
       return [message(list, 'This forge cannot list requests.')]
     }
     try {
-      const requests = await client.listMyRequests(list, LIST_LIMIT)
+      const requests = await client.listMyRequests(list, LISTED_REQUESTS)
       return requests.length > 0
         ? requests.map((request) => ({ kind: 'request', list, root: model.root, request }))
         : [message(list, 'None.')]

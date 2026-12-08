@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
-import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { resolve, sep } from 'node:path'
 import * as vscode from 'vscode'
+import type { ForgeKind } from '../../../shared/protocol'
 import type { CommandEnv, Handler } from '../../app/commands/context'
 import { commitView } from '../../app/commitView'
 import { Debouncer } from '../../app/debouncer'
@@ -57,12 +58,14 @@ import type {
 import type { RepoModel } from '../../repo/repoModel'
 import { errorMessage } from '../../util/logger'
 import { mapLimited } from '../../util/mapLimited'
+import { firstLine } from '../../util/text'
 import { openRangeDiff, openRangeFileDiff, revisionOf, revisionUri } from '../diff'
 import { NO_THREADS, threadCounts } from '../../app/review/reviewFileTree'
 import type { ReviewFiles, ReviewFilesSource } from './reviewFilesView'
 import type { RequestsSource, ReviewedRequest } from './requestsView'
 import { registerEmojiCompletion } from './emojiCompletion'
 import { ReviewNote, threadContext, threadLabel, UnsentNote } from './reviewNote'
+import { isInside, relativeInside } from '../../util/paths'
 
 export const REVIEW_CONTROLLER_ID = 'ukemi-review'
 const REVIEWING_CONTEXT = 'ukemi.reviewing'
@@ -105,23 +108,15 @@ interface MenuItem extends PickItem {
   run: () => Promise<void>
 }
 
-function firstLine(text: string): string {
-  return text.split('\n')[0]?.trim() || '(no description)'
-}
-
 // The file of a forge path, when it is inside the repository.
 function diskPath(root: string, path: string): string | null {
   const full = resolve(root, path)
-  const inside = relative(root, full)
-  return inside && !inside.startsWith('..') && !isAbsolute(inside) ? full : null
+  return isInside(root, full) ? full : null
 }
 
 // The forge path of a file on disk, when it is inside the repository.
 function repoPath(root: string, file: string): string | null {
-  const inside = relative(root, file)
-  return inside && !inside.startsWith('..') && !isAbsolute(inside)
-    ? inside.split(sep).join('/')
-    : null
+  return relativeInside(root, file)?.split(sep).join('/') ?? null
 }
 
 // Ukemi's viewed marks are kept per request.
@@ -192,8 +187,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
   private readonly threadOf = new WeakMap<vscode.CommentThread, ReviewThread>()
   private readonly viewed: ViewedStore
   private readonly filesChanged = new vscode.EventEmitter<void>()
-  readonly onDidChangeFiles = this.filesChanged.event
-  readonly onDidChangeReview = this.filesChanged.event
+  readonly onDidChange = this.filesChanged.event
   private readonly ranges: vscode.CommentingRangeProvider = {
     provideCommentingRanges: (document) =>
       this.guard('find the lines to comment on', () => this.commentingRanges(document)),
@@ -219,7 +213,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       }),
       vscode.window.onDidChangeActiveTextEditor(() => this.updateActiveFile()),
       registerEmojiCompletion(REVIEW_CONTROLLER_ID, () => this.session !== null),
-      this.onDidChangeFiles(() => this.updateActiveFile()),
+      this.onDidChange(() => this.updateActiveFile()),
     ]
     this.timer = setInterval(
       () => void this.guard('check the head', () => this.checkHead()),
@@ -526,6 +520,10 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       .catch(() => null)
   }
 
+  private async forgeKind(model: RepoModel): Promise<ForgeKind> {
+    return (await this.client(model))?.kind ?? 'github'
+  }
+
   private async load(model: RepoModel, target: ReviewTarget): Promise<LoadedReview | undefined> {
     const env = this.env()
     const client = await this.client(model)
@@ -781,7 +779,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     const commits = await requestCommits(session.model.repo, session.review)
     const picked = await env.ui.pick(
       commits.map((commit) => ({
-        label: firstLine(commit.description),
+        label: firstLine(commit.description) || '(no description)',
         description: `${commit.changeId.slice(0, 8)} · ${commit.author.name}`,
         commit,
       })),
@@ -839,8 +837,14 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       return
     }
     const env = this.env()
-    const client = await env.forge.client(session.model, false).catch(() => null)
-    const moved = await movedHead(client, session.target).catch(() => null)
+    const moved = await movedHead(await this.client(session.model), session.target).catch(
+      (error: unknown) => {
+        void env.ui.warn(
+          `Ukemi: could not check #${session.target.number} for new commits: ${errorMessage(error)}`,
+        )
+        return null
+      },
+    )
     const shouldFetch =
       moved !== null &&
       (await env.ui.ask(
@@ -884,7 +888,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       return
     }
     const env = this.env()
-    const moved = await movedHead(await env.forge.client(session.model, false), session.target)
+    const moved = await movedHead(await this.client(session.model), session.target)
     if (!moved || moved === session.notifiedHead || this.session !== session) {
       return
     }
@@ -1073,7 +1077,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       { length: last - range.start.line + 1 },
       (_, offset) => document.lineAt(range.start.line + offset).text,
     )
-    const kind = (await this.client(session.model))?.kind ?? 'github'
+    const kind = await this.forgeKind(session.model)
     return suggestionBlock(lines, kind)
   }
 
@@ -1086,7 +1090,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
       return
     }
     const env = this.env()
-    const kind = (await this.client(session.model))?.kind ?? 'github'
+    const kind = await this.forgeKind(session.model)
     const range = suggestedRange(suggestion, thread, kind)
     const file = diskPath(session.model.root, thread.path)
     const head = await this.headFile(session, thread.path)

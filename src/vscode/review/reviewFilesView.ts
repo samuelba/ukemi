@@ -9,23 +9,15 @@ import {
   type ReviewFileNode,
   type ReviewFolderNode,
 } from '../../app/review/reviewFileTree'
-import { STATUS_COLOR } from '../scm'
+import { STATUS_COLOR, STATUS_TITLE } from '../scm'
 
 export const REVIEW_FILES_VIEW = 'ukemi.reviewFiles'
 const MODE_SETTING = 'reviewFilesView'
 // Its own scheme, so the status letters show in this view and nowhere else.
 const ITEM_SCHEME = 'ukemi-review-file'
 
-const STATUS_TITLE: Record<FileStatus, string> = {
-  added: 'Added',
-  modified: 'Modified',
-  removed: 'Deleted',
-  renamed: 'Renamed',
-  copied: 'Copied',
-}
-
 function isFileStatus(value: string): value is FileStatus {
-  return value in FILE_STATUS_LETTER
+  return Object.hasOwn(FILE_STATUS_LETTER, value)
 }
 
 // The query carries what the decorations show, so an item gets a new URI when that changes.
@@ -78,7 +70,7 @@ export interface ReviewFiles {
 }
 
 export interface ReviewFilesSource {
-  readonly onDidChangeFiles: vscode.Event<void>
+  readonly onDidChange: vscode.Event<void>
   reviewFiles(): ReviewFiles | null
   setViewed(paths: readonly string[], isViewed: boolean): Promise<void>
 }
@@ -126,7 +118,7 @@ export class ReviewFilesView implements vscode.TreeDataProvider<ReviewFileNode>,
       this.change,
       vscode.window.registerFileDecorationProvider(statusDecorations),
       vscode.window.registerFileDecorationProvider(threadDecorations),
-      source.onDidChangeFiles(() => this.refresh()),
+      source.onDidChange(() => this.refresh()),
       vscode.workspace.onDidChangeConfiguration((event) => {
         if (event.affectsConfiguration(`ukemi.${MODE_SETTING}`)) {
           this.asTree = isTreeMode()
