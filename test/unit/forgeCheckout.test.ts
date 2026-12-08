@@ -119,7 +119,7 @@ describe('GitHub checkout lookups', () => {
     await expect(missing.requestHead(99)).rejects.toMatchObject({ status: 404 })
   })
 
-  test('reads the states of several pull requests in one query', async () => {
+  test('reads the states of several pull requests in one query, without the missing ones', async () => {
     const calls: Call[] = []
     const client = new GithubClient(
       'github.com',
@@ -134,6 +134,13 @@ describe('GitHub checkout lookups', () => {
               p2: null,
             },
           },
+          errors: [
+            {
+              type: 'NOT_FOUND',
+              message: 'Could not resolve to a PullRequest with the number of 3.',
+              path: ['repository', 'p2'],
+            },
+          ],
         }),
         calls,
       ),

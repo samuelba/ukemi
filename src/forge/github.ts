@@ -144,17 +144,35 @@ const listSchema = z.object({
 
 // GraphQL answers HTTP 200 and lists its errors next to the data it could still read.
 const graphqlErrorsSchema = z.object({
-  errors: z.array(z.object({ message: z.string(), type: z.string().optional() })),
+  errors: z.array(
+    z.object({
+      message: z.string(),
+      type: z.string().optional(),
+      path: z.array(z.union([z.string(), z.number()])).optional(),
+    }),
+  ),
 })
+
+type GraphqlErrorEntry = z.infer<typeof graphqlErrorsSchema>['errors'][number]
+
+// A missing pull request inside a found repository comes back as null next to a NOT_FOUND error.
+function isMissingField(error: GraphqlErrorEntry): boolean {
+  return error.type === 'NOT_FOUND' && (error.path?.length ?? 0) > 1
+}
+
+const STATES_PER_QUERY = 50
 
 const GRAPHQL_ERROR_STATUS: Readonly<Record<string, number>> = {
   RATE_LIMITED: 429,
   NOT_FOUND: 404,
 }
 
-function graphqlError(body: unknown): ForgeError | null {
+// With `allowMissing`, a field that is not found stays null for the parser to report.
+function graphqlError(body: unknown, allowMissing = false): ForgeError | null {
   const parsed = graphqlErrorsSchema.safeParse(body)
-  const errors = parsed.success ? parsed.data.errors : []
+  const errors = (parsed.success ? parsed.data.errors : []).filter(
+    (error) => !allowMissing || !isMissingField(error),
+  )
   if (errors.length === 0) {
     return null
   }
@@ -457,7 +475,7 @@ export class GithubClient implements ForgeClient {
         variables: inRepository ? { owner: this.owner, name: this.name, ...variables } : variables,
       }),
     })
-    const error = graphqlError(body)
+    const error = graphqlError(body, true)
     if (error) {
       throw error
     }
@@ -485,10 +503,16 @@ export class GithubClient implements ForgeClient {
 
   async requestStates(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>> {
     const wanted = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number))
-    if (wanted.length === 0) {
-      return new Map()
+    const states = new Map<number, RequestLifecycle>()
+    for (let start = 0; start < wanted.length; start += STATES_PER_QUERY) {
+      const page = wanted.slice(start, start + STATES_PER_QUERY)
+      for (const [number, state] of parsePullStates(
+        await this.graphql(pullStatesQuery(page), {}),
+      )) {
+        states.set(number, state)
+      }
     }
-    return parsePullStates(await this.graphql(pullStatesQuery(wanted), {}))
+    return states
   }
 
   async reviewThreads(number: number): Promise<ReviewThreads> {
