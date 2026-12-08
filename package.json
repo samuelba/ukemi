@@ -332,7 +332,7 @@
         "command": "ukemi.review.menu",
         "title": "Review Actions…",
         "category": "Ukemi",
-        "icon": "$(git-pull-request)"
+        "icon": "$(kebab-vertical)"
       },
       {
         "command": "ukemi.review.showChanges",
@@ -1644,8 +1644,18 @@
         },
         {
           "command": "ukemi.requests.review",
-          "when": "view == ukemi.requests && viewItem =~ /^request/",
+          "when": "view == ukemi.requests && viewItem == request",
           "group": "inline@1"
+        },
+        {
+          "command": "ukemi.review.menu",
+          "when": "view == ukemi.requests && viewItem == request.reviewed",
+          "group": "inline@1"
+        },
+        {
+          "command": "ukemi.review.menu",
+          "when": "view == ukemi.requests && viewItem == request.reviewed",
+          "group": "1_review@0"
         },
         {
           "command": "ukemi.requests.openOnForge",

@@ -594,7 +594,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     const { target, review } = session
     const open = review.threads.filter((thread) => !thread.isResolved).length
     const drafts = draftCount(review.threads)
-    this.item.text = `$(git-pull-request) #${target.number}${drafts > 0 ? ` · ${drafts} pending` : ''}`
+    this.item.text = `$(eye) #${target.number}${drafts > 0 ? ` · ${drafts} pending` : ''}`
     this.item.tooltip = [
       `Reviewing #${target.number}: ${target.title}`,
       `${review.files.length} files changed · ${viewedCount(session.viewStates)} viewed · ${open} open threads`,
