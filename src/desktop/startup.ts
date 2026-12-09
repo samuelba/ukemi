@@ -1,5 +1,5 @@
-import { isAbsolute, relative } from 'node:path'
 import { sameFolder } from '../repo/workspaceItems'
+import { isInside } from '../util/paths'
 
 export const RESTORE_REPOSITORIES = 'desktop.restoreRepositories'
 
@@ -36,11 +36,6 @@ export function windowsToRemember(open: readonly (readonly string[])[]): string[
     return undefined
   }
   return open.filter((folders) => folders.length > 0).map((folders) => [...folders])
-}
-
-function isInside(parent: string, child: string): boolean {
-  const path = relative(parent, child)
-  return path !== '' && !path.startsWith('..') && !isAbsolute(path)
 }
 
 export interface WindowContents {

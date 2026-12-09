@@ -75,6 +75,10 @@ type ForgeHostPorts = Pick<Host, 'ui' | 'settings' | 'window' | 'secrets'>
 
 const NO_SESSION: SessionSource = async () => null
 
+// Clients are kept per repository and sign-in, so what one remembers, such as GitLab's current
+// user, serves the next call too.
+const MAX_CLIENTS = 16
+
 function makeClient(target: ForgeTarget, credential: ForgeCredential): ForgeClient {
   if (target.kind === 'github') {
     return credential.kind === 'gh'
@@ -124,6 +128,7 @@ export class ForgeService implements Disposable {
   private readonly rateLimit = new Map<string, { until: number; refusals: number }>()
   private readonly reportedMissing = new Set<string>()
   private readonly reportedErrors = new Set<string>()
+  private readonly clients = new Map<string, ForgeClient>()
   private readonly disposables: Disposable[] = []
   private readonly github: GithubCredentials
   private readonly gitlabAuth: GitlabAuth
@@ -323,7 +328,28 @@ export class ForgeService implements Disposable {
       return null
     }
     const credential = await this.credential(target, interactive)
-    return credential ? makeClient(target, credential) : null
+    return credential ? this.keptClient(target, credential) : null
+  }
+
+  private keptClient(target: ForgeTarget, credential: ForgeCredential): ForgeClient {
+    const key = [
+      target.kind,
+      target.host,
+      target.projectPath,
+      credential.kind,
+      credential.token,
+    ].join('\n')
+    const kept = this.clients.get(key)
+    if (kept) {
+      return kept
+    }
+    const client = makeClient(target, credential)
+    const oldest = this.clients.keys().next()
+    if (this.clients.size >= MAX_CLIENTS && !oldest.done) {
+      this.clients.delete(oldest.value)
+    }
+    this.clients.set(key, client)
+    return client
   }
 
   async gitCredential(request: CredentialRequest): Promise<string | null> {

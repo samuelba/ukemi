@@ -1,6 +1,7 @@
-import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { bookmarkRevision } from '../jj/revsets'
 import type { Workspace } from '../../shared/model'
+import { isInside } from '../util/paths'
 
 export interface BookmarkRef {
   name: string
@@ -274,9 +275,4 @@ export function workspaceColocation(
 // A workspace in the repository's folder would have its files tracked by the outer working copy.
 export function isInsideRepository(folder: string, repoRoot: string): boolean {
   return sameFolder(folder, repoRoot) || isInside(resolve(repoRoot), resolve(folder))
-}
-
-function isInside(parent: string, child: string): boolean {
-  const rel = relative(parent, child)
-  return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel)
 }

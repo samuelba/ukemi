@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative, sep } from 'node:path'
+import { join, relative, sep } from 'node:path'
 import * as vscode from 'vscode'
 import { discardFiles, fileTarget } from '../../app/commands/fileCommands'
 import type { CommandEnv, Handler } from '../../app/commands/context'
@@ -7,6 +7,7 @@ import { applyLineChanges, isLineChange } from '../../repo/lineChanges'
 import type { RepoModel } from '../../repo/repoModel'
 import { modelForFile } from '../conflictLens'
 import { workingCopyOriginal } from '../scm'
+import { isInside } from '../../util/paths'
 
 const CHAT_ATTACH_COMMANDS = [
   'composer.addfilestocomposer',
@@ -26,14 +27,6 @@ function isScmResource(arg: unknown): arg is ChatResource {
     'resourceUri' in arg &&
     (arg as { resourceUri?: unknown }).resourceUri instanceof vscode.Uri
   )
-}
-
-function pathInside(root: string, full: string): string | null {
-  const rel = relative(root, full)
-  if (rel === '' || rel.startsWith(`..${sep}`) || rel === '..' || isAbsolute(rel)) {
-    return null
-  }
-  return full
 }
 
 async function attachFilesToChat(uris: readonly vscode.Uri[]): Promise<void> {
@@ -78,7 +71,7 @@ async function chatFile(env: CommandEnv, arg: unknown): Promise<vscode.Uri | 're
     if (arg.resourceUri.scheme !== 'file' || !arg.root) {
       return null
     }
-    return pathInside(arg.root, arg.resourceUri.fsPath) ? arg.resourceUri : null
+    return isInside(arg.root, arg.resourceUri.fsPath) ? arg.resourceUri : null
   }
   const target = await fileTarget(env, arg)
   if (!target) {
@@ -87,8 +80,8 @@ async function chatFile(env: CommandEnv, arg: unknown): Promise<vscode.Uri | 're
   if (target.file.status === 'removed') {
     return 'removed'
   }
-  const full = pathInside(target.model.root, join(target.model.root, target.file.path))
-  return full ? vscode.Uri.file(full) : null
+  const full = join(target.model.root, target.file.path)
+  return isInside(target.model.root, full) ? vscode.Uri.file(full) : null
 }
 
 function editorTarget(

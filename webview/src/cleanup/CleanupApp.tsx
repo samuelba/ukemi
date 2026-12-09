@@ -13,6 +13,7 @@ import {
   BookmarkSection,
   DeletedBookmarkSection,
   DivergentSection,
+  RequestRemoteSection,
   UndescribedSection,
   WorkspaceSection,
 } from './CleanupSections'
@@ -23,7 +24,8 @@ function isEmpty(snapshot: CleanupSnapshot): boolean {
     snapshot.deletedBookmarks.length === 0 &&
     snapshot.workspaces.length === 0 &&
     snapshot.divergent.length === 0 &&
-    snapshot.undescribed.length === 0
+    snapshot.undescribed.length === 0 &&
+    snapshot.requestRemotes.length === 0
   )
 }
 
@@ -117,6 +119,13 @@ export function CleanupApp() {
           choices={choices}
           dispatch={dispatch}
           onToggleFiles={toggleFiles}
+        />
+      )}
+      {snapshot.requestRemotes.length > 0 && (
+        <RequestRemoteSection
+          remotes={snapshot.requestRemotes}
+          choices={choices}
+          dispatch={dispatch}
         />
       )}
     </div>

@@ -35,7 +35,11 @@ export function parseRemoteUrl(url: string): RemoteLocation | null {
       return null
     }
     host = parsed.hostname
-    path = decodeURIComponent(parsed.pathname)
+    try {
+      path = decodeURIComponent(parsed.pathname)
+    } catch {
+      return null
+    }
   } else {
     const match = SCP_LIKE.exec(trimmed)
     if (!match?.[1] || !match[2]) {

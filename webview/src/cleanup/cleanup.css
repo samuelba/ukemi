@@ -101,6 +101,10 @@ body {
   width: 28%;
 }
 
+.cleanup-table.request-remotes .col-name {
+  width: 28%;
+}
+
 .cleanup-table.deleted .col-remote {
   width: 7rem;
 }

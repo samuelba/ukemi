@@ -5,6 +5,8 @@ import { runTool } from '../util/runTool'
 const CLI_TIMEOUT_MS = 30_000
 const MAX_OUTPUT = 10 * 1024 * 1024
 const MISSING_RETRY_MS = 30_000
+// A response with one of these statuses has no body, and fetch refuses to build one with a body.
+const NO_BODY_STATUSES = new Set([204, 205, 304])
 
 export type CliBinary = 'gh' | 'glab'
 
@@ -69,7 +71,11 @@ export function responseFromCli(stdout: string, code: number, name: string): Res
   const separator = /\r?\n\r?\n/.exec(stdout)
   const body = separator ? stdout.slice(separator.index + separator[0].length) : ''
   const head = separator ? stdout.slice(0, separator.index) : stdout
-  return new Response(body, { status: Number(statusLine[1]), headers: cliHeaders(head) })
+  const status = Number(statusLine[1])
+  return new Response(NO_BODY_STATUSES.has(status) ? null : body, {
+    status,
+    headers: cliHeaders(head),
+  })
 }
 
 function cliHeaders(head: string): Headers {

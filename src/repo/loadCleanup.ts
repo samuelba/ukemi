@@ -1,9 +1,19 @@
 import { existsSync } from 'node:fs'
-import { UNDESCRIBED_LIMIT, type CleanupBookmark, type CleanupSnapshot } from '../../shared/cleanup'
+import {
+  UNDESCRIBED_LIMIT,
+  type CleanupBookmark,
+  type CleanupRequestRemote,
+  type CleanupRequestState,
+  type CleanupSnapshot,
+} from '../../shared/cleanup'
 import type { JjRepo } from '../jj/repo'
+import { commitSetRevset, confirmedRevset } from '../jj/revsets'
+import { forgetRequestRemote, readRequestRemotes } from './requestRemotes'
 import {
   bookmarkAbandonRevset,
   classifyBookmarks,
+  classifyRequestRemotes,
+  requestRemoteAbandonRevset,
   classifyDeletedBookmarks,
   classifyDivergent,
   classifyUndescribed,
@@ -93,17 +103,53 @@ async function undescribedBlockedIds(
   return new Set(blocked)
 }
 
+export type RequestStates = (
+  numbers: readonly number[],
+) => Promise<ReadonlyMap<number, CleanupRequestState>>
+
+const NO_REQUEST_STATES: RequestStates = async () => new Map()
+
+async function loadRequestRemotes(
+  repo: JjRepo,
+  requestStates: RequestStates,
+): Promise<CleanupRequestRemote[]> {
+  const records = await readRequestRemotes(repo.root)
+  if (records.length === 0) {
+    return []
+  }
+  const numbers = records.flatMap((record) => record.requests.map((request) => request.number))
+  const [remotes, states] = await Promise.all([
+    repo.remotes(),
+    requestStates(numbers).catch(() => new Map<number, CleanupRequestState>()),
+  ])
+  const urls = new Map(remotes.map((remote) => [remote.name, remote.url]))
+  const items = classifyRequestRemotes(records, urls, states)
+  return Promise.all(
+    items.map(async (item) =>
+      item.isStale
+        ? item
+        : {
+            ...item,
+            abandonCommitIds: await repo.commitIds(requestRemoteAbandonRevset(item.name)),
+          },
+    ),
+  )
+}
+
 export async function loadCleanup(
   repo: JjRepo,
   openFolders: readonly string[],
+  requestStates: RequestStates = NO_REQUEST_STATES,
 ): Promise<CleanupSnapshot> {
-  const [bookmarks, workspaces, commits, undescribed, trunkName] = await Promise.all([
-    repo.bookmarkList(),
-    repo.workspaces(),
-    repo.log(DIVERGENT_REVSET),
-    repo.log(UNDESCRIBED_REVSET, UNDESCRIBED_LIMIT),
-    repo.trunkBookmark(),
-  ])
+  const [bookmarks, workspaces, commits, undescribed, trunkName, requestRemotes] =
+    await Promise.all([
+      repo.bookmarkList(),
+      repo.workspaces(),
+      repo.log(DIVERGENT_REVSET),
+      repo.log(UNDESCRIBED_REVSET, UNDESCRIBED_LIMIT),
+      repo.trunkBookmark(),
+      loadRequestRemotes(repo, requestStates),
+    ])
   const undescribedCommits = undescribed.map(undescribedCommit)
   const listed = classifyUndescribed(undescribedCommits)
   const blockedIds = await undescribedBlockedIds(
@@ -129,7 +175,42 @@ export async function loadCleanup(
     divergent: classifyDivergent(commits.map(divergentCommit)),
     undescribed: classifyUndescribed(undescribedCommits, blockedIds),
     undescribedTruncated: undescribed.length === UNDESCRIBED_LIMIT,
+    requestRemotes,
   }
+}
+
+// The commits are checked again first: a change the user started on one since the panel loaded
+// keeps it. They turn mutable once the remote and its bookmarks are gone.
+async function removeRequestRemote(
+  repo: JjRepo,
+  step: Extract<CleanupStep, { kind: 'removeRequestRemote' }>,
+): Promise<void> {
+  if (!step.isStale) {
+    const ids =
+      step.abandonCommitIds.length > 0
+        ? await repo.commitIds(
+            confirmedRevset(requestRemoteAbandonRevset(step.name), step.abandonCommitIds),
+          )
+        : []
+    await repo.removeRemote(step.name)
+    if (ids.length > 0) {
+      await repo.abandon(`(${commitSetRevset(ids)}) & mutable()`)
+    }
+  }
+  await forgetRequestRemote(repo.root, step.name)
+}
+
+// Removes a remote Ukemi added for requests, with the commits only it held.
+export async function dropRequestRemote(repo: JjRepo, name: string): Promise<void> {
+  const remotes = await repo.remotes()
+  const isStale = !remotes.some((remote) => remote.name === name)
+  const abandonCommitIds = isStale ? [] : await repo.commitIds(requestRemoteAbandonRevset(name))
+  await removeRequestRemote(repo, {
+    kind: 'removeRequestRemote',
+    name,
+    isStale,
+    abandonCommitIds,
+  })
 }
 
 export async function applyCleanupSteps(
@@ -158,6 +239,9 @@ export async function applyCleanupSteps(
         break
       case 'deleteWorkspaceFiles':
         await deleteWorkspaceFolder(repo.root, step.root)
+        break
+      case 'removeRequestRemote':
+        await removeRequestRemote(repo, step)
         break
     }
   }

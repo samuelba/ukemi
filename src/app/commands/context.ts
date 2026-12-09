@@ -10,6 +10,7 @@ import type { DescriptionSuggestions } from '../describeSuggest/service'
 import type { ForgeService } from '../forgeService'
 import type { FolderSource } from '../host'
 import type { Operations } from '../operations'
+import type { ReviewTarget } from '../review/reviewSession'
 import type { RepoRegistry } from '../registry'
 import type { Settings } from '../settings'
 import type { Ui } from '../ui'
@@ -52,6 +53,8 @@ export interface Workbench {
   openTerminal(cwd: string, name: string): void
   installJj(): Promise<void>
   openFolder(): Promise<void>
+  // Shows a checked-out request for review. A host without a review view leaves it out.
+  startReview?(model: RepoModel, target: ReviewTarget): Promise<void>
 }
 
 export interface CommandEnv {

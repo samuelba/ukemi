@@ -1,17 +1,22 @@
-import { isAbsolute, relative, resolve } from 'node:path'
+import { resolve } from 'node:path'
 import type {
   CleanupBookmark,
   CleanupDeletedBookmark,
   CleanupDivergence,
+  CleanupRemoteRequest,
+  CleanupRequestRemote,
+  CleanupRequestState,
   CleanupRevision,
   CleanupSelection,
   CleanupSnapshot,
   CleanupUndescribed,
   CleanupWorkspace,
 } from '../../shared/cleanup'
+import { parseRemoteUrl } from '../forge/remoteUrl'
 import { quoteRevsetString } from '../jj/revsets'
 import { firstLine } from '../util/text'
 import { sameFolder } from './workspaceItems'
+import { isInside } from '../util/paths'
 
 const GIT_REMOTE = 'git'
 
@@ -69,6 +74,112 @@ export type CleanupStep =
   | { kind: 'snapshotWorkspace'; root: string }
   | { kind: 'forgetWorkspace'; name: string }
   | { kind: 'deleteWorkspaceFiles'; root: string }
+  | {
+      kind: 'removeRequestRemote'
+      name: string
+      isStale: boolean
+      // What the panel showed. Only those of them that still qualify are abandoned.
+      abandonCommitIds: readonly string[]
+    }
+
+export interface RequestRemoteRecord {
+  name: string
+  url: string
+  requests: readonly { number: number; headBranch: string }[]
+}
+
+// The commits that only this remote's bookmarks keep visible. Removing a remote leaves its
+// fetched commits in the graph, so they are abandoned with it. A change of the user's built on
+// one of them keeps it, and so does anything another bookmark or a working copy holds.
+export function requestRemoteAbandonRevset(remote: string): string {
+  const name = quoteRevsetString(remote)
+  const held = `remote_bookmarks(remote=exact:${name})`
+  const kept = [
+    `visible_heads() ~ ::${held}`,
+    'bookmarks()',
+    `remote_bookmarks(remote=~exact:${name})`,
+    'tags()',
+    'working_copies()',
+    'present(trunk())',
+  ].join(' | ')
+  return `::${held} ~ ::(${kept})`
+}
+
+function requestRemoteDetail(requests: readonly CleanupRemoteRequest[]): string {
+  if (requests.length === 0) {
+    return 'No requests checked out from it.'
+  }
+  if (requests.every((request) => request.state === 'unknown')) {
+    const numbers = requests.map((request) => `#${request.number}`).join(', ')
+    return `${numbers}: state unknown. Sign in to GitHub or GitLab, or check your connection, to see whether they are merged.`
+  }
+  return requests.map((request) => `#${request.number} ${request.state}`).join(', ')
+}
+
+// jj shows a remote's URL after git's `insteadOf` rewrites, which may change its protocol.
+function sameRemoteUrl(live: string, recorded: string): boolean {
+  if (live.trim() === recorded.trim()) {
+    return true
+  }
+  const a = parseRemoteUrl(live)
+  const b = parseRemoteUrl(recorded)
+  return (
+    a !== null &&
+    b !== null &&
+    a.host === b.host &&
+    a.projectPath.toLowerCase() === b.projectPath.toLowerCase()
+  )
+}
+
+function staleDetail(liveUrl: string | undefined): string {
+  return liveUrl === undefined
+    ? 'The remote was already removed.'
+    : 'A remote of this name now points elsewhere. It stays; only the record goes.'
+}
+
+// Only remotes Ukemi added are listed. One is checked when all of its requests are closed or
+// merged, or when it is no longer the remote Ukemi added.
+export function classifyRequestRemotes(
+  records: readonly RequestRemoteRecord[],
+  remoteUrls: ReadonlyMap<string, string>,
+  states: ReadonlyMap<number, CleanupRequestState>,
+): CleanupRequestRemote[] {
+  return records
+    .map((record) => {
+      const requests = record.requests.map((request) => ({
+        number: request.number,
+        headBranch: request.headBranch,
+        state: states.get(request.number) ?? ('unknown' as const),
+      }))
+      const liveUrl = remoteUrls.get(record.name)
+      const isStale = liveUrl === undefined || !sameRemoteUrl(liveUrl, record.url)
+      const isDone =
+        requests.length > 0 &&
+        requests.every((request) => request.state === 'merged' || request.state === 'closed')
+      return {
+        name: record.name,
+        url: record.url,
+        requests,
+        detail: isStale ? staleDetail(liveUrl) : requestRemoteDetail(requests),
+        checked: isStale || isDone,
+        isStale,
+        abandonCommitIds: [],
+      }
+    })
+    .sort(byName)
+}
+
+function requestRemoteSteps(snapshot: CleanupSnapshot, selection: CleanupSelection): CleanupStep[] {
+  const names = new Set(selection.requestRemotes)
+  return snapshot.requestRemotes
+    .filter((remote) => names.has(remote.name))
+    .map((remote) => ({
+      kind: 'removeRequestRemote' as const,
+      name: remote.name,
+      isStale: remote.isStale,
+      abandonCommitIds: remote.isStale ? [] : remote.abandonCommitIds,
+    }))
+}
 
 function byName(left: { name: string }, right: { name: string }): number {
   return left.name.localeCompare(right.name)
@@ -236,18 +347,13 @@ function workspaceDetail(row: WorkspaceRecord): string {
   return line.length > 0 ? line : '(no description)'
 }
 
-function containsPath(parent: string, child: string): boolean {
-  const rel = relative(parent, child)
-  return rel.length > 0 && !rel.startsWith('..') && !isAbsolute(rel)
-}
-
 export function removableWorkspaceFolder(repoRoot: string, root: string | null): string | null {
   if (root === null) {
     return null
   }
   const target = resolve(root)
   const repo = resolve(repoRoot)
-  if (target === repo || containsPath(target, repo)) {
+  if (target === repo || isInside(target, repo)) {
     return null
   }
   return target
@@ -489,5 +595,6 @@ export function cleanupSteps(
     ...snapshot.divergent.flatMap((group) => divergentSteps(group, dropIds)),
     ...undescribedAbandonStep(snapshot, selection),
     ...workspaceSteps(snapshot, selection),
+    ...requestRemoteSteps(snapshot, selection),
   ]
 }

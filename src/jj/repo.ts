@@ -10,6 +10,7 @@ import type {
   Remote,
   Workspace,
 } from '../../shared/model'
+import { errorMessage } from '../util/logger'
 import { SerialQueue } from '../util/serialQueue'
 import {
   parseAnnotation,
@@ -28,6 +29,13 @@ import {
   type JjVersion,
 } from './parse'
 import { bookmarkRevision, commitSetRevset, exactBookmark, rootFileset } from './revsets'
+import {
+  branchFlags,
+  fetchArgLists,
+  NO_REQUEST_REMOTES,
+  remoteFlags,
+  type RequestRemoteHeads,
+} from './fetchPlan'
 import {
   FIX_TIMEOUT_MS,
   JjRunner,
@@ -115,18 +123,31 @@ export class JjRepo {
   // command moves the working copy meanwhile.
   private readonly network = new SerialQueue()
 
+  // Reads see the repository as of `operationId`; see atOperation. `requestRemotes` names the
+  // remotes Ukemi added for requests, which a plain fetch limits to their heads.
+  private readonly operationId: string | null
+  private readonly requestRemotes: () => Promise<RequestRemoteHeads>
+
   constructor(
     readonly root: string,
     private readonly runner: JjRunner,
-    // Reads see the repository as of this operation. See atOperation.
-    private readonly operationId: string | null = null,
-  ) {}
+    options: {
+      operationId?: string | null
+      requestRemotes?: () => Promise<RequestRemoteHeads>
+    } = {},
+  ) {
+    this.operationId = options.operationId ?? null
+    this.requestRemotes = options.requestRemotes ?? (async () => NO_REQUEST_REMOTES)
+  }
 
   // A view for reads that must agree with each other, like the parallel reads of one refresh:
   // without it, a command that lands between them gives some reads the new state and others the
   // old one. It cannot run commands.
   atOperation(operationId: string): JjRepo {
-    return new JjRepo(this.root, this.runner, operationId)
+    return new JjRepo(this.root, this.runner, {
+      operationId,
+      requestRemotes: this.requestRemotes,
+    })
   }
 
   get isColocated(): boolean {
@@ -256,6 +277,18 @@ export class JjRepo {
   async interdiff(fromCommitId: string, toCommitId: string): Promise<string> {
     const { stdout } = await this.read([
       'interdiff',
+      '--from',
+      fromCommitId,
+      '--to',
+      toCommitId,
+      '--git',
+    ])
+    return stdout
+  }
+
+  async diffGitRange(fromCommitId: string, toCommitId: string): Promise<string> {
+    const { stdout } = await this.read([
+      'diff',
       '--from',
       fromCommitId,
       '--to',
@@ -721,15 +754,49 @@ export class JjRepo {
   }
 
   // A clone made with `-b` limits plain fetches to those bookmarks, so branches can be named here.
-  fetch(options: { interactive?: boolean; branches?: readonly string[] } = {}) {
+  fetch(options: { interactive?: boolean; branches?: readonly string[]; remote?: string } = {}) {
     const env = options.interactive === false ? { UKEMI_ASKPASS_INTERACTIVE: '0' } : undefined
-    const branches = [...new Set(options.branches ?? [])]
-    const args =
-      branches.length > 0
-        ? ['git', 'fetch', ...branches.flatMap((name) => ['--branch', exactBookmark(name)])]
-        : ['git', 'fetch', '--all-remotes']
     const background = options.interactive === false
-    return this.network.run(() => this.runNetworkNow(args, { env, background }))
+    const run = (args: readonly string[]) => this.runNetworkNow(args, { env, background })
+    const branches = options.branches ?? []
+    if (branches.length > 0 || options.remote) {
+      const remotes = options.remote ? remoteFlags([options.remote]) : []
+      return this.network.run(() => run(['git', 'fetch', ...remotes, ...branchFlags(branches)]))
+    }
+    return this.network.run(async () => {
+      const [remotes, requestRemotes] = await Promise.all([this.remotes(), this.requestRemotes()])
+      const lists = fetchArgLists(
+        remotes.map((remote) => remote.name),
+        requestRemotes,
+      )
+      // A fork that went away must not keep the other remotes from fetching.
+      const results = []
+      const errors: unknown[] = []
+      for (const args of lists) {
+        try {
+          results.push(await run(args))
+        } catch (error: unknown) {
+          errors.push(error)
+        }
+      }
+      if (errors.length > 1) {
+        throw new Error(errors.map((error) => errorMessage(error)).join('\n'), {
+          cause: errors[0],
+        })
+      }
+      if (errors.length === 1) {
+        throw errors[0]
+      }
+      return results[results.length - 1]
+    })
+  }
+
+  addRemote(name: string, url: string) {
+    return this.mutate(['git', 'remote', 'add', name, url])
+  }
+
+  removeRemote(name: string) {
+    return this.mutate(['git', 'remote', 'remove', name])
   }
 
   // The snapshot runs once the push's turn comes, so edits made while it waited are pushed too.

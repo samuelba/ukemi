@@ -10,6 +10,7 @@ import type {
 } from '../../shared/protocol'
 import { githubApiHost } from './hostName'
 import {
+  clampPageSize,
   clampRequestLimit,
   DEFAULT_REQUEST_LIMIT,
   GITHUB_BRANCHES_PER_QUERY,
@@ -19,12 +20,47 @@ import {
   ForgeError,
   requestJson,
   type CreateRequestInput,
+  type FileViewState,
   type ForgeClient,
   type HttpFetch,
   type MergeMethod,
   type MergeOutcome,
   type NativeStackResult,
+  type OpenRequest,
+  type PendingReviewApi,
+  type RequestHead,
+  type RequestLifecycle,
+  type RequestList,
+  type RequestOverview,
+  type ReviewThread,
+  type ReviewThreads,
 } from './types'
+import {
+  GithubPendingReview,
+  MARK_VIEWED,
+  MAX_FILE_PAGES,
+  MAX_THREAD_PAGES,
+  parsePullId,
+  parseThreadsPage,
+  parseViewedPage,
+  PULL_ID_QUERY,
+  REVIEW_THREADS_QUERY,
+  UNMARK_VIEWED,
+  VIEWED_FILES_QUERY,
+} from './githubReview'
+import {
+  MY_PULLS_QUERY,
+  myPullsSearch,
+  OPEN_PULLS_QUERY,
+  parseMyPulls,
+  parsePullOverview,
+  PULL_OVERVIEW_QUERY,
+  parseOpenPulls,
+  parsePullHead,
+  parsePullStates,
+  PULL_HEAD_QUERY,
+  pullStatesQuery,
+} from './githubRequests'
 
 const checkRunSchema = z.object({
   __typename: z.literal('CheckRun'),
@@ -108,17 +144,35 @@ const listSchema = z.object({
 
 // GraphQL answers HTTP 200 and lists its errors next to the data it could still read.
 const graphqlErrorsSchema = z.object({
-  errors: z.array(z.object({ message: z.string(), type: z.string().optional() })),
+  errors: z.array(
+    z.object({
+      message: z.string(),
+      type: z.string().optional(),
+      path: z.array(z.union([z.string(), z.number()])).optional(),
+    }),
+  ),
 })
+
+type GraphqlErrorEntry = z.infer<typeof graphqlErrorsSchema>['errors'][number]
+
+// A missing pull request inside a found repository comes back as null next to a NOT_FOUND error.
+function isMissingField(error: GraphqlErrorEntry): boolean {
+  return error.type === 'NOT_FOUND' && (error.path?.length ?? 0) > 1
+}
+
+const STATES_PER_QUERY = 50
 
 const GRAPHQL_ERROR_STATUS: Readonly<Record<string, number>> = {
   RATE_LIMITED: 429,
   NOT_FOUND: 404,
 }
 
-function graphqlError(body: unknown): ForgeError | null {
+// With `allowMissing`, a field that is not found stays null for the parser to report.
+function graphqlError(body: unknown, allowMissing = false): ForgeError | null {
   const parsed = graphqlErrorsSchema.safeParse(body)
-  const errors = parsed.success ? parsed.data.errors : []
+  const errors = (parsed.success ? parsed.data.errors : []).filter(
+    (error) => !allowMissing || !isMissingField(error),
+  )
   if (errors.length === 0) {
     return null
   }
@@ -407,6 +461,107 @@ export class GithubClient implements ForgeClient {
       return null
     }
     return { commitId, ...rollupCi(commit.statusCheckRollup, commit.url) }
+  }
+
+  // A query inside this repository: it takes the repository's owner and name.
+  private repoQuery(query: string, variables: Record<string, unknown>): Promise<unknown> {
+    return this.graphql(query, { owner: this.owner, name: this.name, ...variables })
+  }
+
+  private async graphql(query: string, variables: Record<string, unknown>): Promise<unknown> {
+    const body = await this.call(this.graphqlUrl, {
+      method: 'POST',
+      body: JSON.stringify({ query, variables }),
+    })
+    const error = graphqlError(body, true)
+    if (error) {
+      throw error
+    }
+    return body
+  }
+
+  async listOpenRequests(limit: number): Promise<OpenRequest[]> {
+    const count = clampPageSize(limit)
+    return parseOpenPulls(await this.repoQuery(OPEN_PULLS_QUERY, { count }))
+  }
+
+  async listMyRequests(list: RequestList, limit: number): Promise<OpenRequest[]> {
+    const count = clampPageSize(limit)
+    const query = myPullsSearch(`${this.owner}/${this.name}`, list)
+    return parseMyPulls(await this.graphql(MY_PULLS_QUERY, { query, count }))
+  }
+
+  async requestOverview(number: number): Promise<RequestOverview> {
+    return parsePullOverview(await this.repoQuery(PULL_OVERVIEW_QUERY, { number }), number)
+  }
+
+  async requestHead(number: number): Promise<RequestHead> {
+    return parsePullHead(await this.repoQuery(PULL_HEAD_QUERY, { number }), number)
+  }
+
+  async requestStates(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>> {
+    const wanted = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number))
+    const states = new Map<number, RequestLifecycle>()
+    for (let start = 0; start < wanted.length; start += STATES_PER_QUERY) {
+      const page = wanted.slice(start, start + STATES_PER_QUERY)
+      for (const [number, state] of parsePullStates(
+        await this.repoQuery(pullStatesQuery(page), {}),
+      )) {
+        states.set(number, state)
+      }
+    }
+    return states
+  }
+
+  async reviewThreads(number: number): Promise<ReviewThreads> {
+    const threads: ReviewThread[] = []
+    let headSha: string | null = null
+    let isTruncated = false
+    let after: string | null = null
+    for (let page = 0; page < MAX_THREAD_PAGES; page++) {
+      const result = parseThreadsPage(
+        await this.repoQuery(REVIEW_THREADS_QUERY, { number, after }),
+        number,
+      )
+      threads.push(...result.threads)
+      headSha = result.headSha
+      isTruncated ||= result.hasMoreComments
+      after = result.next
+      if (!after) {
+        return { headSha, threads, isTruncated }
+      }
+    }
+    return { headSha, threads, isTruncated: true }
+  }
+
+  async viewedFiles(number: number): Promise<Map<string, FileViewState>> {
+    const states = new Map<string, FileViewState>()
+    let after: string | null = null
+    for (let page = 0; page < MAX_FILE_PAGES; page++) {
+      const result = parseViewedPage(
+        await this.repoQuery(VIEWED_FILES_QUERY, { number, after }),
+        number,
+      )
+      result.states.forEach(([path, state]) => states.set(path, state))
+      after = result.next
+      if (!after) {
+        break
+      }
+    }
+    return states
+  }
+
+  async setFileViewed(number: number, path: string, isViewed: boolean): Promise<void> {
+    const pullRequestId = parsePullId(await this.repoQuery(PULL_ID_QUERY, { number }), number)
+    await this.graphql(isViewed ? MARK_VIEWED : UNMARK_VIEWED, { pullRequestId, path })
+  }
+
+  pendingReview(number: number): PendingReviewApi {
+    return new GithubPendingReview(
+      (query, variables) => this.graphql(query, variables),
+      (query, variables) => this.repoQuery(query, variables),
+      number,
+    )
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

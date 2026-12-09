@@ -26,6 +26,7 @@ function snapshot(bookmarks: CleanupBookmark[]): CleanupSnapshot {
     divergent: [],
     undescribed: [],
     undescribedTruncated: false,
+    requestRemotes: [],
   }
 }
 
@@ -38,6 +39,7 @@ const none: CleanupChoices = {
   deleteFiles: new Set(),
   drops: new Set(),
   undescribedDrops: new Set(),
+  requestRemotes: new Set(),
 }
 
 describe('carriedChoices', () => {

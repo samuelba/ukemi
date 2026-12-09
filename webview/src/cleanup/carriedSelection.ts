@@ -9,6 +9,7 @@ export interface CleanupChoices {
   deleteFiles: ReadonlySet<string>
   drops: ReadonlySet<string>
   undescribedDrops: ReadonlySet<string>
+  requestRemotes: ReadonlySet<string>
 }
 
 // An item is the same when nothing but its default changed.
@@ -58,6 +59,7 @@ export function carriedChoices(
     divergent: [],
     undescribed: [],
     undescribedTruncated: false,
+    requestRemotes: [],
   }
   const bookmarks = carry(
     choices.bookmarks,
@@ -116,6 +118,13 @@ export function carriedChoices(
       next.undescribed,
       (u) => u.commitId,
       never,
+    ),
+    requestRemotes: carry(
+      choices.requestRemotes,
+      prev.requestRemotes,
+      next.requestRemotes,
+      (r) => r.name,
+      (r) => r.checked,
     ),
   }
 }

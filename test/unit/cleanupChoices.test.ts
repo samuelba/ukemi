@@ -86,6 +86,7 @@ describe('selectionOf and countOf', () => {
       deleteWorkspaceFiles: ['w'],
       divergent: ['c1'],
       undescribed: [],
+      requestRemotes: [],
     })
     expect(countOf(choices)).toBe(3)
   })
@@ -99,6 +100,7 @@ describe('load', () => {
     divergent: [],
     undescribed: [],
     undescribedTruncated: false,
+    requestRemotes: [],
   }
 
   test('keeps the snapshot, and choices for items that are gone are dropped', () => {

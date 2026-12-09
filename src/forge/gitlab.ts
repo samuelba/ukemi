@@ -4,8 +4,10 @@ import type { CiCheck, CiState, CommitCi, RequestBadge, RequestState } from '../
 import { isSafeHttpsHost } from './hostName'
 import { mapLimited } from '../util/mapLimited'
 import {
+  clampPageSize,
   clampRequestLimit,
   DEFAULT_REQUEST_LIMIT,
+  MAX_PAGE_SIZE,
   GITLAB_CONCURRENCY,
   REQUESTS_PER_BRANCH,
 } from './requestLimit'
@@ -17,7 +19,39 @@ import {
   type HttpFetch,
   type MergeMethod,
   type MergeOutcome,
+  type OpenRequest,
+  type RequestHead,
+  type RequestLifecycle,
+  type RequestList,
+  type RequestOverview,
+  type PendingReviewApi,
+  type ReviewThread,
+  type ReviewThreads,
 } from './types'
+import {
+  AWARDS_PER_PAGE,
+  awardsSchema,
+  DISCUSSIONS_PER_PAGE,
+  discussionsSchema,
+  draftNotesSchema,
+  GitlabPendingReview,
+  type GitlabAwards,
+  reactionsOfAwards,
+  readPages,
+  reviewThreadsOf,
+  withDrafts,
+} from './gitlabReview'
+import {
+  checkoutMergeRequestSchema,
+  headRepository,
+  mergeRequestHead,
+  mergeRequestLifecycle,
+  mergeRequestOverview,
+  mergeRequestOverviewSchema,
+  myMergeRequestsQuery,
+  openMergeRequest,
+  sourceProjectSchema,
+} from './gitlabRequests'
 
 // Job lists cost several calls each, so only this many of the user's open requests load them.
 const JOB_DETAIL_LIMIT = 10
@@ -227,9 +261,14 @@ function isOwnSource(
   )
 }
 
+// Award emoji are read per note, so a note's are kept for a while across loads of the threads.
+const AWARDS_KEPT_MS = 2 * 60_000
+
 export class GitlabClient implements ForgeClient {
   readonly kind = 'gitlab' as const
   private readonly projectId: string
+  private userId: Promise<number> | null = null
+  private readonly awards = new Map<string, { at: number; awards: GitlabAwards }>()
 
   constructor(
     readonly host: string,
@@ -308,9 +347,32 @@ export class GitlabClient implements ForgeClient {
     return [...byIid.values()]
   }
 
-  private async currentUserId(): Promise<number> {
-    const body = await this.call(this.api('/user'))
-    return z.object({ id: z.number() }).parse(body).id
+  // Asked once per client; a failed lookup is tried again next time.
+  private currentUserId(): Promise<number> {
+    this.userId ??= this.call(this.api('/user'))
+      .then((body) => z.object({ id: z.number() }).parse(body).id)
+      .catch((error: unknown) => {
+        this.userId = null
+        throw error
+      })
+    return this.userId
+  }
+
+  private async noteAwards(number: number, id: string): Promise<GitlabAwards | null> {
+    const kept = this.awards.get(id)
+    if (kept && Date.now() - kept.at < AWARDS_KEPT_MS) {
+      return kept.awards
+    }
+    const url = this.projectUrl(
+      `/merge_requests/${number}/notes/${encodeURIComponent(id)}/award_emoji?per_page=${AWARDS_PER_PAGE}`,
+    )
+    const awards = await this.call(url)
+      .then((body) => awardsSchema.parse(body))
+      .catch(() => null)
+    if (awards) {
+      this.awards.set(id, { at: Date.now(), awards })
+    }
+    return awards
   }
 
   private async toBadge(
@@ -455,6 +517,141 @@ export class GitlabClient implements ForgeClient {
     } catch (error: unknown) {
       return nullUnlessRateLimited(error)
     }
+  }
+
+  async listOpenRequests(limit: number): Promise<OpenRequest[]> {
+    const count = clampPageSize(limit)
+    const body = await this.call(
+      this.projectUrl(
+        `/merge_requests?state=opened&order_by=updated_at&sort=desc&per_page=${count}`,
+      ),
+    )
+    return z.array(checkoutMergeRequestSchema).parse(body).map(openMergeRequest)
+  }
+
+  async listMyRequests(list: RequestList, limit: number): Promise<OpenRequest[]> {
+    const count = clampPageSize(limit)
+    const userId = await this.currentUserId()
+    const body = await this.call(this.projectUrl(myMergeRequestsQuery(list, userId, count)))
+    return z.array(checkoutMergeRequestSchema).parse(body).map(openMergeRequest)
+  }
+
+  async requestOverview(number: number): Promise<RequestOverview> {
+    const body = await this.call(this.projectUrl(`/merge_requests/${number}`))
+    return mergeRequestOverview(mergeRequestOverviewSchema.parse(body))
+  }
+
+  async requestHead(number: number): Promise<RequestHead> {
+    const mr = checkoutMergeRequestSchema.parse(
+      await this.call(this.projectUrl(`/merge_requests/${number}`)),
+    )
+    const head = openMergeRequest(mr)
+    if (!head.isFork || mr.source_project_id == null) {
+      return mergeRequestHead(mr, null)
+    }
+    try {
+      const project = sourceProjectSchema.parse(
+        await this.call(this.api(`/projects/${mr.source_project_id}`)),
+      )
+      return mergeRequestHead(mr, headRepository(project))
+    } catch (error: unknown) {
+      if (error instanceof ForgeError && error.status === 404) {
+        return mergeRequestHead(mr, null)
+      }
+      throw error
+    }
+  }
+
+  async requestStates(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>> {
+    const wanted = [...new Set(numbers)].filter((number) => Number.isSafeInteger(number))
+    const states = new Map<number, RequestLifecycle>()
+    for (let start = 0; start < wanted.length; start += MAX_PAGE_SIZE) {
+      const page = wanted.slice(start, start + MAX_PAGE_SIZE)
+      const iids = page.map((number) => `iids[]=${number}`).join('&')
+      const body = await this.call(
+        this.projectUrl(`/merge_requests?${iids}&per_page=${MAX_PAGE_SIZE}`),
+      )
+      for (const mr of z.array(checkoutMergeRequestSchema).parse(body)) {
+        states.set(mr.iid, mergeRequestLifecycle(mr.state))
+      }
+    }
+    return states
+  }
+
+  async reviewThreads(number: number): Promise<ReviewThreads> {
+    const mr = checkoutMergeRequestSchema.parse(
+      await this.call(this.projectUrl(`/merge_requests/${number}`)),
+    )
+    const { items: discussions, isTruncated } = await readPages(async (page) =>
+      discussionsSchema.parse(
+        await this.call(
+          this.projectUrl(
+            `/merge_requests/${number}/discussions?per_page=${DISCUSSIONS_PER_PAGE}&page=${page}`,
+          ),
+        ),
+      ),
+    )
+    const drafts = await this.draftNotes(number)
+    const headSha = mr.sha ?? ''
+    const threads = reviewThreadsOf(discussions, headSha, mr.web_url)
+    return {
+      headSha: mr.sha ?? null,
+      threads: withDrafts(await this.withReactions(number, threads), drafts, headSha),
+      isTruncated,
+    }
+  }
+
+  // GitLab lists award emoji per note only. A note whose awards fail to load shows none.
+  private async withReactions(
+    number: number,
+    threads: readonly ReviewThread[],
+  ): Promise<ReviewThread[]> {
+    const ids = threads.flatMap((thread) => thread.comments.map((comment) => comment.id))
+    if (ids.length === 0) {
+      return [...threads]
+    }
+    const userId = await this.currentUserId().catch(() => null)
+    const loaded = await mapLimited(ids, GITLAB_CONCURRENCY, async (id) => {
+      const awards = await this.noteAwards(number, id)
+      return [id, awards ? reactionsOfAwards(awards, userId) : undefined] as const
+    })
+    const reactions = new Map(loaded)
+    return threads.map((thread) => ({
+      ...thread,
+      comments: thread.comments.map((comment) => ({
+        ...comment,
+        reactions: reactions.get(comment.id),
+      })),
+    }))
+  }
+
+  // An instance without draft notes answers 404.
+  private async draftNotes(number: number): Promise<z.infer<typeof draftNotesSchema>> {
+    try {
+      const { items } = await readPages(async (page) =>
+        draftNotesSchema.parse(
+          await this.call(
+            this.projectUrl(
+              `/merge_requests/${number}/draft_notes?per_page=${DISCUSSIONS_PER_PAGE}&page=${page}`,
+            ),
+          ),
+        ),
+      )
+      return items
+    } catch (error: unknown) {
+      if (error instanceof ForgeError && error.status === 404) {
+        return []
+      }
+      throw error
+    }
+  }
+
+  pendingReview(number: number): PendingReviewApi {
+    return new GitlabPendingReview(
+      (path, init) => this.call(this.projectUrl(`/merge_requests/${number}${path}`), init),
+      () => this.currentUserId(),
+      (noteId) => this.awards.delete(noteId),
+    )
   }
 
   async createRequest(input: CreateRequestInput): Promise<RequestBadge> {

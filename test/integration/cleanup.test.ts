@@ -63,6 +63,7 @@ function selection(overrides: Partial<CleanupSelection> = {}): CleanupSelection 
     deleteWorkspaceFiles: [],
     divergent: [],
     undescribed: [],
+    requestRemotes: [],
     ...overrides,
   }
 }

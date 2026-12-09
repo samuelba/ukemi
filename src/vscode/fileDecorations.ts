@@ -1,29 +1,13 @@
 import { join } from 'node:path'
 import * as vscode from 'vscode'
-import type { FileStatus } from '../../shared/model'
+import { FILE_STATUS_LETTER } from '../../shared/model'
 import type { RepoRegistry } from '../app/registry'
 import { changedKeys, fileMarks, type FileMark } from '../repo/fileDecorations'
 import type { RepoModel } from '../repo/repoModel'
-import { isGitExtensionActive, STATUS_COLOR } from './scm'
+import { isGitExtensionActive, STATUS_COLOR, STATUS_TITLE } from './scm'
 
 const SETTING = 'fileDecorations'
 const WATCHED_SETTINGS = [`ukemi.${SETTING}`, 'git.enabled', 'git.decorations.enabled']
-
-const STATUS_BADGE: Record<FileStatus, string> = {
-  added: 'A',
-  modified: 'M',
-  removed: 'D',
-  renamed: 'R',
-  copied: 'C',
-}
-
-const STATUS_TOOLTIP: Record<FileStatus, string> = {
-  added: 'Added (jj)',
-  modified: 'Modified (jj)',
-  removed: 'Deleted (jj)',
-  renamed: 'Renamed (jj)',
-  copied: 'Copied (jj)',
-}
 
 function isEnabled(): boolean {
   return vscode.workspace.getConfiguration('ukemi').get<boolean>(SETTING, true)
@@ -49,8 +33,8 @@ function decoration(mark: FileMark): vscode.FileDecoration {
           new vscode.ThemeColor('gitDecoration.conflictingResourceForeground'),
         )
       : new vscode.FileDecoration(
-          STATUS_BADGE[mark.status],
-          STATUS_TOOLTIP[mark.status],
+          FILE_STATUS_LETTER[mark.status],
+          `${STATUS_TITLE[mark.status]} (jj)`,
           new vscode.ThemeColor(STATUS_COLOR[mark.status]),
         )
   result.propagate = true

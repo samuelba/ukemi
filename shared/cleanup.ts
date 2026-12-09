@@ -57,6 +57,27 @@ export interface CleanupUndescribed {
   canAbandon: boolean
 }
 
+export type CleanupRequestState = 'open' | 'merged' | 'closed' | 'unknown'
+
+export interface CleanupRemoteRequest {
+  number: number
+  headBranch: string
+  state: CleanupRequestState
+}
+
+// A remote Ukemi added to check out requests from a fork.
+export interface CleanupRequestRemote {
+  name: string
+  url: string
+  requests: CleanupRemoteRequest[]
+  detail: string
+  checked: boolean
+  // Removed outside Ukemi, or its name now points elsewhere, so only Ukemi's record of it goes.
+  isStale: boolean
+  // The fetched commits that only this remote keeps visible.
+  abandonCommitIds: readonly string[]
+}
+
 export interface CleanupSnapshot {
   bookmarks: CleanupBookmark[]
   deletedBookmarks: CleanupDeletedBookmark[]
@@ -64,6 +85,7 @@ export interface CleanupSnapshot {
   divergent: CleanupDivergence[]
   undescribed: CleanupUndescribed[]
   undescribedTruncated: boolean
+  requestRemotes: CleanupRequestRemote[]
 }
 
 export interface CleanupSelection {
@@ -75,6 +97,7 @@ export interface CleanupSelection {
   deleteWorkspaceFiles: readonly string[]
   divergent: readonly string[]
   undescribed: readonly string[]
+  requestRemotes: readonly string[]
 }
 
 export type CleanupHostMessage =
