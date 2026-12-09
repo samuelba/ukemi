@@ -174,6 +174,12 @@ describe('glab api', () => {
     expect(response.status).toBe(401)
   })
 
+  test('reads a response without content, such as a published review', async () => {
+    const response = responseFromCli('HTTP/2.0 204 No Content\r\nDate: x\r\n\r\n', 0, 'glab')
+    expect(response.status).toBe(204)
+    expect(await response.text()).toBe('')
+  })
+
   test('keeps the headers, such as the rate limit', () => {
     const response = responseFromCli(
       'HTTP/2.0 429 Too Many Requests\r\nRetry-After: 30\r\nRateLimit-Remaining: 0\r\n\r\n{}',
