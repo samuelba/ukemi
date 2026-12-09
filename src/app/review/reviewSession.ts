@@ -156,3 +156,12 @@ export function draftCount(threads: readonly ReviewThread[]): number {
 export function isDraftThread(thread: ReviewThread): boolean {
   return thread.comments.length > 0 && thread.comments.every((comment) => comment.isDraft)
 }
+
+export function withoutDrafts(threads: readonly ReviewThread[]): ReviewThread[] {
+  return threads
+    .map((thread) => ({
+      ...thread,
+      comments: thread.comments.filter((comment) => !comment.isDraft),
+    }))
+    .filter((thread) => thread.comments.length > 0)
+}

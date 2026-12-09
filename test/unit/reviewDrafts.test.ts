@@ -10,7 +10,7 @@ import {
   settleDrafts,
   submitReview,
 } from '../../src/app/review/reviewDrafts'
-import { draftCount, isDraftThread } from '../../src/app/review/reviewSession'
+import { draftCount, isDraftThread, withoutDrafts } from '../../src/app/review/reviewSession'
 import type { PendingReviewApi, ReviewComment, ReviewThread } from '../../src/forge/types'
 
 const review = {
@@ -81,6 +81,13 @@ describe('drafts', () => {
     expect(threads.map(isDraftThread)).toEqual([false, true])
     expect(isDraftThread(thread([]))).toBe(false)
     expect([pendingLabel(1), pendingLabel(3)]).toEqual(['1 pending comment', '3 pending comments'])
+  })
+
+  test('leaves out the drafts, and the threads of drafts only', () => {
+    const published = comment(false)
+    const threads = [thread([published, comment(true)]), thread([comment(true)])]
+
+    expect(withoutDrafts(threads)).toEqual([thread([published])])
   })
 })
 

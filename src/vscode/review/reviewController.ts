@@ -14,6 +14,7 @@ import {
   reviewTargetSchema,
   type LoadedReview,
   type ReviewTarget,
+  withoutDrafts,
 } from '../../app/review/reviewSession'
 import {
   unviewedFiles,
@@ -96,7 +97,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
         env,
         session: () => this.session,
         client: (model) => this.client(model),
-        reloadThreads: (session) => this.reloadThreads(session),
+        reloadThreads: (session, options) => this.reloadThreads(session, options),
         reload: (session) => this.reload(session, session.target),
       },
       this.threads,
@@ -592,8 +593,9 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     await this.render(session)
   }
 
-  // Only the latest load shows; one that a later load overtook still counts as loaded.
-  private async reloadThreads(session: Session): Promise<boolean> {
+  // Only the latest load shows; one that a later load overtook still counts as loaded. Right
+  // after a discard, the forge may still list the drafts it deletes.
+  private async reloadThreads(session: Session, { dropDrafts = false } = {}): Promise<boolean> {
     const load = ++session.threadLoads
     const loaded = await loadReviewThreads(
       await this.client(session.model),
@@ -605,9 +607,14 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     }
     if (loaded.threadsError) {
       void this.env().ui.warn(`Ukemi: could not reload the review comments: ${loaded.threadsError}`)
+      if (dropDrafts) {
+        session.review = { ...session.review, threads: withoutDrafts(session.review.threads) }
+        await this.render(session)
+      }
       return false
     }
-    session.review = { ...session.review, ...loaded }
+    const threads = dropDrafts ? withoutDrafts(loaded.threads) : loaded.threads
+    session.review = { ...session.review, ...loaded, threads }
     session.reactionEdits = new Map()
     await this.render(session)
     return true

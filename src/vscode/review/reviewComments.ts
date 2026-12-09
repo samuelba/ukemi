@@ -41,7 +41,7 @@ export interface CommentsHost {
   session(): Session | null
   client(model: RepoModel): Promise<ForgeClient | null>
   // False when the threads could not be loaded.
-  reloadThreads(session: Session): Promise<boolean>
+  reloadThreads(session: Session, options?: { dropDrafts?: boolean }): Promise<boolean>
   reload(session: Session): Promise<void>
 }
 
@@ -304,13 +304,17 @@ export class ReviewComments {
   }
 
   async discard(): Promise<void> {
-    await this.withApi((api, session) =>
-      discardReview(
+    const session = this.host.session()
+    if (
+      session?.api &&
+      (await discardReview(
         this.host.env(),
-        api,
+        session.api,
         session.target.number,
         draftCount(session.review.threads),
-      ),
-    )
+      ))
+    ) {
+      await this.host.reloadThreads(session, { dropDrafts: true })
+    }
   }
 }
