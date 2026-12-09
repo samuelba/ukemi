@@ -11,8 +11,14 @@ export const REACTION_EMOJI: Record<ReactionKind, string> = {
   eyes: '👀',
 }
 
+// The same emoji may come with or without its emoji presentation selector, as ❤️ or ❤.
+function bareEmoji(emoji: string): string {
+  return emoji.normalize('NFC').replaceAll('\uFE0F', '').trim()
+}
+
 export function reactionOfEmoji(emoji: string): ReactionKind | null {
-  return REACTIONS.find((kind) => REACTION_EMOJI[kind] === emoji) ?? null
+  const wanted = bareEmoji(emoji)
+  return REACTIONS.find((kind) => bareEmoji(REACTION_EMOJI[kind]) === wanted) ?? null
 }
 
 // The reactions once the signed-in user gave or took back one of a kind.

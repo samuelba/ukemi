@@ -9,6 +9,12 @@ describe('reactionOfEmoji', () => {
     }
   })
 
+  test('finds an emoji with or without its presentation selector', () => {
+    expect(reactionOfEmoji('\u2764')).toBe('heart')
+    expect(reactionOfEmoji('\u2764\uFE0F')).toBe('heart')
+    expect(reactionOfEmoji('👍\uFE0F')).toBe('thumbsUp')
+  })
+
   test('knows no other emoji', () => {
     expect(reactionOfEmoji('🦀')).toBeNull()
   })
