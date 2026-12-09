@@ -283,7 +283,7 @@ describe('request remotes', () => {
   test('clean up keeps the request commits a change of the user builds on', async () => {
     await checkOutFork()
     jj(root, 'new', 'feat@alice', '-m', 'my fix')
-    jj(root, 'new', 'main')
+    jj(root, 'new', 'main@origin')
     const snapshot = await loadCleanup(repo, [])
 
     expect(snapshot.requestRemotes[0]?.abandonCommitIds).toEqual([])
