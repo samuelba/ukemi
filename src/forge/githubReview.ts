@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { foundPull } from './githubCheckout'
+import { foundPull } from './githubRequests'
 import {
   REACTIONS,
   type FileViewState,

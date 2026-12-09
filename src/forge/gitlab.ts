@@ -51,7 +51,7 @@ import {
   myMergeRequestsQuery,
   openMergeRequest,
   sourceProjectSchema,
-} from './gitlabCheckout'
+} from './gitlabRequests'
 
 // Job lists cost several calls each, so only this many of the user's open requests load them.
 const JOB_DETAIL_LIMIT = 10

@@ -60,7 +60,7 @@ import {
   parsePullStates,
   PULL_HEAD_QUERY,
   pullStatesQuery,
-} from './githubCheckout'
+} from './githubRequests'
 
 const checkRunSchema = z.object({
   __typename: z.literal('CheckRun'),
