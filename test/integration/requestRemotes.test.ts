@@ -87,7 +87,7 @@ beforeEach(() => {
   root = join(fixture.dir, 'repo')
   jj(fixture.dir, 'git', 'clone', upstream, root)
   forkUrl = fork
-  repo = new JjRepo(root, makeRunner(), null, () => readRemoteHeads(root))
+  repo = new JjRepo(root, makeRunner(), { requestRemotes: () => readRemoteHeads(root) })
 })
 
 afterEach(() => fixture.cleanup())
@@ -321,6 +321,24 @@ describe('request remotes', () => {
     await expect(repo.fetch()).rejects.toThrow()
 
     expect(remoteBookmarks()).toContain('other@origin')
+  })
+
+  test('tells every remote that could not be fetched', async () => {
+    for (const [name, number] of [
+      ['gone', 9],
+      ['lost', 10],
+    ] as const) {
+      const url = join(fixture.dir, `${name}.git`)
+      await repo.addRemote(name, url)
+      await recordRemoteRequest(root, { name, url }, { number, headBranch: 'feat' })
+    }
+
+    const failure = await repo.fetch().then(
+      () => null,
+      (error: unknown) => error,
+    )
+
+    expect(String(failure)).toMatch(/gone\.git[\s\S]*lost\.git|lost\.git[\s\S]*gone\.git/)
   })
 
   test('never overwrites a records file it cannot read', async () => {

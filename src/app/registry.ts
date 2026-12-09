@@ -314,7 +314,7 @@ export class RepoRegistry implements Disposable {
     const defaults = this.defaultView(root)
     // A remembered view without a revset stays on its filter, even with a default revset.
     const view = readView(this.host.store, root, defaults) ?? defaults
-    const repo = new JjRepo(root, this.runner, null, () => readRemoteHeads(root))
+    const repo = new JjRepo(root, this.runner, { requestRemotes: () => readRemoteHeads(root) })
     const model = new RepoModel(repo, this.logger, {
       depth: view.depth,
       filter: view.filter,

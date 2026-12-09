@@ -10,6 +10,7 @@ import type {
   Remote,
   Workspace,
 } from '../../shared/model'
+import { errorMessage } from '../util/logger'
 import { SerialQueue } from '../util/serialQueue'
 import {
   parseAnnotation,
@@ -122,20 +123,31 @@ export class JjRepo {
   // command moves the working copy meanwhile.
   private readonly network = new SerialQueue()
 
+  // Reads see the repository as of `operationId`; see atOperation. `requestRemotes` names the
+  // remotes Ukemi added for requests, which a plain fetch limits to their heads.
+  private readonly operationId: string | null
+  private readonly requestRemotes: () => Promise<RequestRemoteHeads>
+
   constructor(
     readonly root: string,
     private readonly runner: JjRunner,
-    // Reads see the repository as of this operation. See atOperation.
-    private readonly operationId: string | null = null,
-    private readonly requestRemotes: () => Promise<RequestRemoteHeads> = async () =>
-      NO_REQUEST_REMOTES,
-  ) {}
+    options: {
+      operationId?: string | null
+      requestRemotes?: () => Promise<RequestRemoteHeads>
+    } = {},
+  ) {
+    this.operationId = options.operationId ?? null
+    this.requestRemotes = options.requestRemotes ?? (async () => NO_REQUEST_REMOTES)
+  }
 
   // A view for reads that must agree with each other, like the parallel reads of one refresh:
   // without it, a command that lands between them gives some reads the new state and others the
   // old one. It cannot run commands.
   atOperation(operationId: string): JjRepo {
-    return new JjRepo(this.root, this.runner, operationId, this.requestRemotes)
+    return new JjRepo(this.root, this.runner, {
+      operationId,
+      requestRemotes: this.requestRemotes,
+    })
   }
 
   get isColocated(): boolean {
@@ -767,7 +779,12 @@ export class JjRepo {
           errors.push(error)
         }
       }
-      if (errors.length > 0) {
+      if (errors.length > 1) {
+        throw new Error(errors.map((error) => errorMessage(error)).join('\n'), {
+          cause: errors[0],
+        })
+      }
+      if (errors.length === 1) {
         throw errors[0]
       }
       return results[results.length - 1]

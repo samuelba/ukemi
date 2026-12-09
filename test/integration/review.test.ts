@@ -105,7 +105,7 @@ beforeEach(async () => {
   root = join(fixture.dir, 'repo')
   jj(fixture.dir, 'git', 'clone', upstream, root)
   model = new RepoModel(
-    new JjRepo(root, makeRunner(), null, () => readRemoteHeads(root)),
+    new JjRepo(root, makeRunner(), { requestRemotes: () => readRemoteHeads(root) }),
     NULL_LOGGER,
   )
   await model.refresh()
