@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.22.0](https://github.com/samuelba/ukemi/compare/v0.21.1...v0.22.0) (2026-12-09)
+
+
+### Features
+
+* add reactions, emoji shortcodes and Apply Suggestion to review comments (@samuelba) ([f49fa9f](https://github.com/samuelba/ukemi/commit/f49fa9f65aa74c1f16e2ce97feaa5959b1d2fc7e))
+* add Revert Change and mark working-copy files in the Explorer (@samuelba) ([62a3792](https://github.com/samuelba/ukemi/commit/62a3792aab2b6ed1a2c8af2b3385e7fae4cede08))
+* check out pull and merge requests, and clean up their fork remotes (@samuelba) ([8a0a598](https://github.com/samuelba/ukemi/commit/8a0a59867a7b9b9753d1ae01a0ba36240e9f2a9f))
+* collapse secondary panels by default and give the graph more space (@samuelba) ([425d9b8](https://github.com/samuelba/ukemi/commit/425d9b8ba1c6428c46c80bf5110445517cf674f6))
+* comment on requests and mark files as viewed in reviews (@samuelba) ([26925d0](https://github.com/samuelba/ukemi/commit/26925d003b9915a42c97acb6ee287d89e2d1cb20))
+* end a review from the Review Files and Requests views (@samuelba) ([5c11063](https://github.com/samuelba/ukemi/commit/5c11063d7f69fa097d01388f03e1c0d77023aebe))
+* explain empty Requests views, a deleted fork and unknown request states (@samuelba) ([cebaf43](https://github.com/samuelba/ukemi/commit/cebaf4320fda28c46b6b366ca43846c9472fbd0f))
+* find the lines a suggestion replaces after lines above them moved (@samuelba) ([a200f4a](https://github.com/samuelba/ukemi/commit/a200f4a439d0eaad7878333202fc2aeaf7fb7b3b))
+* list your pull and merge requests in a Requests view, with their overview and a review without checkout (@samuelba) ([cb34456](https://github.com/samuelba/ukemi/commit/cb344565b5867c874aa068a1504ad990c75be648))
+* mark files with comment threads in the Review Files view, and keep checkboxes to files (@samuelba) ([61c8937](https://github.com/samuelba/ukemi/commit/61c8937ac35f1846b39ed87a1276019ba33dd7c9))
+* open the review actions from the reviewed request in the Requests view (@samuelba) ([5dd3eef](https://github.com/samuelba/ukemi/commit/5dd3eefcebb5e167e20fe7cec9699d53e66f5222))
+* review pull and merge requests in VS Code with their full diff and comment threads (@samuelba) ([2acd4b3](https://github.com/samuelba/ukemi/commit/2acd4b35c3edd8985c60bf285ad960f6f6fb00b6))
+* show each file's change status in the Review Files view (@samuelba) ([e60414d](https://github.com/samuelba/ukemi/commit/e60414d8af16ac0b46d850a99a3dfb13a9fb4bcc))
+* suggest changes to the commented lines in reviews (@samuelba) ([9b50e4f](https://github.com/samuelba/ukemi/commit/9b50e4f404141c81bbe2ee47696b11863c4e3b0a))
+
+
+### Bug Fixes
+
+* allow the install script after removing the system package (@samuelba) ([a988a4f](https://github.com/samuelba/ukemi/commit/a988a4f599c592beaf54b77075913110d0c3fef0))
+* break a GitHub comment's and description's lines where its text does, as GitHub shows them (@samuelba) ([b12bcd0](https://github.com/samuelba/ukemi/commit/b12bcd09ffbe6e88274ead65dda0196fe6085b95))
+* keep a new review comment in view until the threads load again with it (@samuelba) ([49b73a9](https://github.com/samuelba/ukemi/commit/49b73a9ec11d0c0675af24344b870a09be0c1aa2))
+* keep the file after a truncated hunk when reading a request's diff (@samuelba) ([369e483](https://github.com/samuelba/ukemi/commit/369e4834de85c861d9e4647a7ab9137757a3670e))
+* keep the open review when another fails to load, and confirm a submitted review (@samuelba) ([b18eb7d](https://github.com/samuelba/ukemi/commit/b18eb7dd90616cfa01424438784e81b2e2f11382))
+* keep the request overview from writing to a closed panel, and escape its error text (@samuelba) ([3f7e64a](https://github.com/samuelba/ukemi/commit/3f7e64a2138a2cc5b62f4cfbd06ea3988af95c4a))
+* plain review command titles, Open in Browser, and palette commands only where they work (@samuelba) ([eb2a7ef](https://github.com/samuelba/ukemi/commit/eb2a7ef1f75664cfa24f483146125e2d00598346))
+* react with an emoji also when it comes without its presentation selector (@samuelba) ([f0681f3](https://github.com/samuelba/ukemi/commit/f0681f377b956118b4f03c31173ddb649a473f0c))
+* read a gh or glab response without content, such as GitLab's 204 for a published review (@samuelba) ([af203d5](https://github.com/samuelba/ukemi/commit/af203d5dc956a0051297233eec399f600907bc26))
+* read GitHub request states when some pull requests are missing, in chunks of 50 (@samuelba) ([0ec9681](https://github.com/samuelba/ukemi/commit/0ec96813de926772e771bcbed8f9c7bc1247738d))
+* report every remote a fetch could not reach, and give JjRepo an options object (@samuelba) ([49d2992](https://github.com/samuelba/ukemi/commit/49d2992b09ca89e86876dccd88009d0932a0e36d))
+* send GitLab one-line comments without a line range, and read and discard every draft note (@samuelba) ([22a0520](https://github.com/samuelba/ukemi/commit/22a05201609762442ca7033c5bc026ccf6ffdff8))
+* stop showing a discarded review's drafts when the forge still lists them right after (@samuelba) ([39ff29b](https://github.com/samuelba/ukemi/commit/39ff29b85f385e6d28b056e75369933874524d69))
+* switch the Review Files view between tree and list in the scope the setting is set in (@samuelba) ([550346e](https://github.com/samuelba/ukemi/commit/550346e8edf3bacaa74d0384feb6047d6de0f34e))
+* write viewed marks one after another, and let a review you start win over a restore still loading (@samuelba) ([903c8f1](https://github.com/samuelba/ukemi/commit/903c8f1112e1a132eb022d40ec1cca2ab0c9144c))
+
+
+### Performance Improvements
+
+* keep forge clients per sign-in, ask GitLab for the user once, and keep award emoji for two minutes (@samuelba) ([d1c37b2](https://github.com/samuelba/ukemi/commit/d1c37b2d3e95825866ecb2e717e7d630632e8de1))
+
 ## [0.21.1](https://github.com/samuelba/ukemi/compare/v0.21.0...v0.21.1) (2026-12-07)
 
 
