@@ -22,6 +22,20 @@ import { placeOf, type Session } from './session'
 const REFRESH = 'Refresh'
 const COPY_COMMENT = 'Copy Comment'
 
+// Keeps a new comment in view until the threads load again with it, or for good when they cannot.
+function showSent(thread: vscode.CommentThread, text: string): void {
+  thread.comments = [
+    {
+      body: new vscode.MarkdownString(text),
+      mode: vscode.CommentMode.Preview,
+      author: { name: 'You' },
+      label: 'Pending',
+    },
+  ]
+  thread.canReply = false
+  thread.label = 'Pending · Refresh to edit'
+}
+
 export interface CommentsHost {
   env(): CommandEnv
   session(): Session | null
@@ -100,16 +114,21 @@ export class ReviewComments {
       )
       return
     }
-    await this.withApi(async (api, session) => {
-      const thread = await this.newThread(session, reply)
-      const added =
-        thread !== null &&
-        (await forgeAction(env, 'Add the comment', () => api.addThread(thread), reply.text))
-      if (added) {
-        reply.thread.dispose()
-      }
-      return added
-    })
+    const session = this.host.session()
+    const api = session?.api
+    const thread = session && api ? await this.newThread(session, reply) : null
+    if (
+      !session ||
+      !api ||
+      !thread ||
+      !(await forgeAction(env, 'Add the comment', () => api.addThread(thread), reply.text))
+    ) {
+      return
+    }
+    showSent(reply.thread, reply.text)
+    if (await this.host.reloadThreads(session)) {
+      reply.thread.dispose()
+    }
   }
 
   private async newThread(
