@@ -127,16 +127,19 @@ export function parseGitDiff(text: string): Map<string, FileHunks> {
   }
 
   for (const line of text.split('\n')) {
+    // A hunk shorter than its header said ends at the first line that is not one of its lines,
+    // which is read again as a header, so a truncated hunk cannot swallow the next file.
     if (file && (at.oldLeft > 0 || at.newLeft > 0)) {
       const point = hunkLine(line[0], at)
-      file.hash.update(`${line}\n`)
-      if (point) {
-        hunk.push(point)
-      } else if (line[0] !== '\\') {
-        at.oldLeft = 0
-        at.newLeft = 0
+      if (point || line[0] === '\\') {
+        file.hash.update(`${line}\n`)
+        if (point) {
+          hunk.push(point)
+        }
+        continue
       }
-      continue
+      at.oldLeft = 0
+      at.newLeft = 0
     }
     if (line.startsWith('diff --git ')) {
       finish()

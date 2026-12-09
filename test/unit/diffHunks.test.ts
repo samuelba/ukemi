@@ -172,3 +172,28 @@ describe('diffRange', () => {
     expect(diffRange(undefined, 'right', 1, 1)).toBeNull()
   })
 })
+
+describe('a truncated hunk', () => {
+  test('keeps the file after it', () => {
+    const files = parseGitDiff(
+      [
+        'diff --git a/a.ts b/a.ts',
+        '--- a/a.ts',
+        '+++ b/a.ts',
+        '@@ -1,5 +1,5 @@',
+        ' one',
+        '-two',
+        '+TWO',
+        'diff --git a/b.ts b/b.ts',
+        '--- a/b.ts',
+        '+++ b/b.ts',
+        '@@ -1 +1 @@',
+        '-x',
+        '+y',
+      ].join('\n'),
+    )
+
+    expect([...files.keys()]).toEqual(['a.ts', 'b.ts'])
+    expect(files.get('b.ts')?.hunks).toHaveLength(1)
+  })
+})
