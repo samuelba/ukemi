@@ -75,6 +75,8 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
   private readonly diskSync = new Debouncer(() => void this.syncDisk())
   private pendingRestore: Disposable | null = null
   private session: Session | null = null
+  // Counts the reviews being opened, so a later one wins over a restore still loading.
+  private opening = 0
   private readonly threads = new ReviewThreads(this.comments, () => this.session)
   private readonly writes: ReviewComments
   private readonly viewed: ViewedStore
@@ -254,7 +256,11 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
   }
 
   private async open(model: RepoModel, target: ReviewTarget): Promise<boolean> {
+    const attempt = ++this.opening
     const review = await this.load(model, target)
+    if (attempt !== this.opening) {
+      return false
+    }
     if (!review) {
       if (!this.session) {
         await this.state.update(STATE_KEY, undefined)
@@ -263,6 +269,9 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     }
     const client = await this.client(model)
     const viewStates = await loadViewStates(this.env(), this.viewed, client, model, target, review)
+    if (attempt !== this.opening) {
+      return false
+    }
     this.clear()
     const session = newSession(model, target, review, {
       api: client?.pendingReview?.(target.number) ?? null,

@@ -168,3 +168,22 @@ describe('GitHub viewed files', () => {
     await expect(client.setFileViewed(9, 'a', true)).rejects.toThrow(/no pull request #9/)
   })
 })
+
+describe('ViewedStore writes', () => {
+  test('keeps both marks when two are set at once', async () => {
+    let saved: unknown
+    // Like a store that shows a write only once it is saved.
+    const store = {
+      get: () => saved,
+      update: async (_key: string, value: unknown) => {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        saved = value
+      },
+    }
+    const viewed = new ViewedStore(store)
+
+    await Promise.all([viewed.set('#1', { 'a.ts': 'x' }), viewed.set('#1', { 'b.ts': 'y' })])
+
+    expect(viewed.marks('#1')).toEqual({ 'a.ts': 'x', 'b.ts': 'y' })
+  })
+})

@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { ChangedFile } from '../../../shared/model'
 import type { FileViewState } from '../../forge/types'
 import type { FileHunks } from './diffHunks'
+import { SerialQueue } from '../../util/serialQueue'
 
 // Changed: marked viewed, but its diff changed since.
 export type ViewState = 'viewed' | 'unviewed' | 'changed'
@@ -77,7 +78,10 @@ const storedSchema = z.array(
 type Stored = z.infer<typeof storedSchema>
 
 // The viewed marks of the requests reviewed last, kept where the host keeps workspace state.
+// Writes run one after another: each reads what the one before it wrote.
 export class ViewedStore {
+  private readonly writes = new SerialQueue()
+
   constructor(private readonly store: KeyValueStore) {}
 
   private read(): Stored {
@@ -90,7 +94,14 @@ export class ViewedStore {
   }
 
   // A null fingerprint takes the mark away. The request moves to the front of the list.
-  async set(request: string, changes: Readonly<Record<string, string | null>>): Promise<void> {
+  set(request: string, changes: Readonly<Record<string, string | null>>): Promise<void> {
+    return this.writes.run(() => this.write(request, changes))
+  }
+
+  private async write(
+    request: string,
+    changes: Readonly<Record<string, string | null>>,
+  ): Promise<void> {
     const stored = this.read()
     const marks = { ...(stored.find((entry) => entry.request === request)?.marks ?? {}) }
     for (const [path, fingerprint] of Object.entries(changes)) {
