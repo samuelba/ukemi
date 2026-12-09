@@ -128,7 +128,8 @@ export const awardsSchema = z.array(
   }),
 )
 
-type Award = z.infer<typeof awardsSchema>[number]
+export type GitlabAwards = z.infer<typeof awardsSchema>
+type Award = GitlabAwards[number]
 
 export const AWARDS_PER_PAGE = 100
 
@@ -295,6 +296,7 @@ export class GitlabPendingReview implements PendingReviewApi {
   constructor(
     private readonly call: GitlabRequestCall,
     private readonly currentUserId: () => Promise<number>,
+    private readonly forgetAwards: (noteId: string) => void = () => undefined,
   ) {}
 
   private async drafts(): Promise<DraftNote[]> {
@@ -368,6 +370,7 @@ export class GitlabPendingReview implements PendingReviewApi {
   }
 
   async setReaction(commentId: string, kind: ReactionKind, isOn: boolean): Promise<void> {
+    this.forgetAwards(commentId)
     const awards = `/notes/${encodeURIComponent(commentId)}/award_emoji`
     const name = AWARD_NAMES[kind]
     if (isOn) {

@@ -496,3 +496,22 @@ describe('forge target over an SSH alias', () => {
     forge.dispose()
   })
 })
+
+describe('clients', () => {
+  test('keeps one client per repository and sign-in', async () => {
+    const { forge } = service()
+    const model = {
+      remotes: [{ name: 'origin', url: 'https://github.com/o/r.git', pushUrl: null }],
+    } as never
+    state.session = { account: { label: 'me' }, accessToken: 'first' }
+
+    const first = await forge.client(model, false)
+    const again = await forge.client(model, false)
+    state.session = { account: { label: 'me' }, accessToken: 'second' }
+    const other = await forge.client(model, false)
+
+    expect(first).not.toBeNull()
+    expect(again).toBe(first)
+    expect(other).not.toBe(first)
+  })
+})

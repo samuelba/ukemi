@@ -424,6 +424,47 @@ describe('GitLab review threads', () => {
     ])
   })
 
+  test('asks for the user once and keeps award emoji until a reaction changes', async () => {
+    const urls: string[] = []
+    const client = new GitlabClient(
+      'gitlab.com',
+      'g/r',
+      't',
+      respondWith((url) => {
+        if (url.endsWith('/merge_requests/3')) {
+          return {
+            iid: 3,
+            title: 'Fix',
+            web_url: MR_URL,
+            state: 'opened',
+            source_branch: 'fix',
+            target_branch: 'main',
+            source_project_id: 1,
+            target_project_id: 1,
+            sha: 'h1',
+          }
+        }
+        if (url.endsWith('/api/v4/user')) {
+          return { id: 5 }
+        }
+        if (url.includes('/award_emoji') || url.includes('/draft_notes')) {
+          return []
+        }
+        return [{ id: 'D1', notes: [note()] }]
+      }, urls),
+    )
+    const count = (part: string) => urls.filter((url) => url.includes(part)).length
+
+    await client.reviewThreads(3)
+    await client.reviewThreads(3)
+    expect(count('/api/v4/user')).toBe(1)
+    expect(count('/notes/11/award_emoji')).toBe(1)
+
+    await client.pendingReview(3).setReaction('11', 'heart', true)
+    await client.reviewThreads(3)
+    expect(count('/notes/11/award_emoji?')).toBe(2)
+  })
+
   test('reads the discussions page by page against the request head', async () => {
     const urls: string[] = []
     const full = Array.from({ length: DISCUSSIONS_PER_PAGE }, (_, index) => ({

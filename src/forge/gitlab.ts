@@ -35,6 +35,7 @@ import {
   discussionsSchema,
   draftNotesSchema,
   GitlabPendingReview,
+  type GitlabAwards,
   reactionsOfAwards,
   readPages,
   reviewThreadsOf,
@@ -260,9 +261,14 @@ function isOwnSource(
   )
 }
 
+// Award emoji are read per note, so a note's are kept for a while across loads of the threads.
+const AWARDS_KEPT_MS = 2 * 60_000
+
 export class GitlabClient implements ForgeClient {
   readonly kind = 'gitlab' as const
   private readonly projectId: string
+  private userId: Promise<number> | null = null
+  private readonly awards = new Map<string, { at: number; awards: GitlabAwards }>()
 
   constructor(
     readonly host: string,
@@ -341,9 +347,32 @@ export class GitlabClient implements ForgeClient {
     return [...byIid.values()]
   }
 
-  private async currentUserId(): Promise<number> {
-    const body = await this.call(this.api('/user'))
-    return z.object({ id: z.number() }).parse(body).id
+  // Asked once per client; a failed lookup is tried again next time.
+  private currentUserId(): Promise<number> {
+    this.userId ??= this.call(this.api('/user'))
+      .then((body) => z.object({ id: z.number() }).parse(body).id)
+      .catch((error: unknown) => {
+        this.userId = null
+        throw error
+      })
+    return this.userId
+  }
+
+  private async noteAwards(number: number, id: string): Promise<GitlabAwards | null> {
+    const kept = this.awards.get(id)
+    if (kept && Date.now() - kept.at < AWARDS_KEPT_MS) {
+      return kept.awards
+    }
+    const url = this.projectUrl(
+      `/merge_requests/${number}/notes/${encodeURIComponent(id)}/award_emoji?per_page=${AWARDS_PER_PAGE}`,
+    )
+    const awards = await this.call(url)
+      .then((body) => awardsSchema.parse(body))
+      .catch(() => null)
+    if (awards) {
+      this.awards.set(id, { at: Date.now(), awards })
+    }
+    return awards
   }
 
   private async toBadge(
@@ -583,12 +612,7 @@ export class GitlabClient implements ForgeClient {
     }
     const userId = await this.currentUserId().catch(() => null)
     const loaded = await mapLimited(ids, GITLAB_CONCURRENCY, async (id) => {
-      const url = this.projectUrl(
-        `/merge_requests/${number}/notes/${encodeURIComponent(id)}/award_emoji?per_page=${AWARDS_PER_PAGE}`,
-      )
-      const awards = await this.call(url)
-        .then((body) => awardsSchema.parse(body))
-        .catch(() => null)
+      const awards = await this.noteAwards(number, id)
       return [id, awards ? reactionsOfAwards(awards, userId) : undefined] as const
     })
     const reactions = new Map(loaded)
@@ -626,6 +650,7 @@ export class GitlabClient implements ForgeClient {
     return new GitlabPendingReview(
       (path, init) => this.call(this.projectUrl(`/merge_requests/${number}${path}`), init),
       () => this.currentUserId(),
+      (noteId) => this.awards.delete(noteId),
     )
   }
 
