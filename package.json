@@ -151,7 +151,7 @@
           "name": "Graph",
           "icon": "resources/activity.svg",
           "contextualTitle": "Ukemi",
-          "initialSize": 55
+          "initialSize": 75
         },
         {
           "id": "ukemi.bookmarks",
@@ -162,13 +162,15 @@
         {
           "id": "ukemi.workspaces",
           "name": "Workspaces",
-          "initialSize": 15
+          "initialSize": 15,
+          "visibility": "collapsed"
         },
         {
           "id": "ukemi.evolution",
           "name": "Evolution",
           "icon": "$(versions)",
-          "initialSize": 15
+          "initialSize": 15,
+          "visibility": "collapsed"
         },
         {
           "id": "ukemi.operations",
