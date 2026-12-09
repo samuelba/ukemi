@@ -463,17 +463,15 @@ export class GithubClient implements ForgeClient {
     return { commitId, ...rollupCi(commit.statusCheckRollup, commit.url) }
   }
 
-  private async graphql(
-    query: string,
-    variables: Record<string, unknown>,
-    inRepository = true,
-  ): Promise<unknown> {
+  // A query inside this repository: it takes the repository's owner and name.
+  private repoQuery(query: string, variables: Record<string, unknown>): Promise<unknown> {
+    return this.graphql(query, { owner: this.owner, name: this.name, ...variables })
+  }
+
+  private async graphql(query: string, variables: Record<string, unknown>): Promise<unknown> {
     const body = await this.call(this.graphqlUrl, {
       method: 'POST',
-      body: JSON.stringify({
-        query,
-        variables: inRepository ? { owner: this.owner, name: this.name, ...variables } : variables,
-      }),
+      body: JSON.stringify({ query, variables }),
     })
     const error = graphqlError(body, true)
     if (error) {
@@ -484,21 +482,21 @@ export class GithubClient implements ForgeClient {
 
   async listOpenRequests(limit: number): Promise<OpenRequest[]> {
     const count = clampPageSize(limit)
-    return parseOpenPulls(await this.graphql(OPEN_PULLS_QUERY, { count }))
+    return parseOpenPulls(await this.repoQuery(OPEN_PULLS_QUERY, { count }))
   }
 
   async listMyRequests(list: RequestList, limit: number): Promise<OpenRequest[]> {
     const count = clampPageSize(limit)
     const query = myPullsSearch(`${this.owner}/${this.name}`, list)
-    return parseMyPulls(await this.graphql(MY_PULLS_QUERY, { query, count }, false))
+    return parseMyPulls(await this.graphql(MY_PULLS_QUERY, { query, count }))
   }
 
   async requestOverview(number: number): Promise<RequestOverview> {
-    return parsePullOverview(await this.graphql(PULL_OVERVIEW_QUERY, { number }), number)
+    return parsePullOverview(await this.repoQuery(PULL_OVERVIEW_QUERY, { number }), number)
   }
 
   async requestHead(number: number): Promise<RequestHead> {
-    return parsePullHead(await this.graphql(PULL_HEAD_QUERY, { number }), number)
+    return parsePullHead(await this.repoQuery(PULL_HEAD_QUERY, { number }), number)
   }
 
   async requestStates(numbers: readonly number[]): Promise<Map<number, RequestLifecycle>> {
@@ -507,7 +505,7 @@ export class GithubClient implements ForgeClient {
     for (let start = 0; start < wanted.length; start += STATES_PER_QUERY) {
       const page = wanted.slice(start, start + STATES_PER_QUERY)
       for (const [number, state] of parsePullStates(
-        await this.graphql(pullStatesQuery(page), {}),
+        await this.repoQuery(pullStatesQuery(page), {}),
       )) {
         states.set(number, state)
       }
@@ -522,7 +520,7 @@ export class GithubClient implements ForgeClient {
     let after: string | null = null
     for (let page = 0; page < MAX_THREAD_PAGES; page++) {
       const result = parseThreadsPage(
-        await this.graphql(REVIEW_THREADS_QUERY, { number, after }),
+        await this.repoQuery(REVIEW_THREADS_QUERY, { number, after }),
         number,
       )
       threads.push(...result.threads)
@@ -541,7 +539,7 @@ export class GithubClient implements ForgeClient {
     let after: string | null = null
     for (let page = 0; page < MAX_FILE_PAGES; page++) {
       const result = parseViewedPage(
-        await this.graphql(VIEWED_FILES_QUERY, { number, after }),
+        await this.repoQuery(VIEWED_FILES_QUERY, { number, after }),
         number,
       )
       result.states.forEach(([path, state]) => states.set(path, state))
@@ -554,13 +552,14 @@ export class GithubClient implements ForgeClient {
   }
 
   async setFileViewed(number: number, path: string, isViewed: boolean): Promise<void> {
-    const pullRequestId = parsePullId(await this.graphql(PULL_ID_QUERY, { number }), number)
-    await this.graphql(isViewed ? MARK_VIEWED : UNMARK_VIEWED, { pullRequestId, path }, false)
+    const pullRequestId = parsePullId(await this.repoQuery(PULL_ID_QUERY, { number }), number)
+    await this.graphql(isViewed ? MARK_VIEWED : UNMARK_VIEWED, { pullRequestId, path })
   }
 
   pendingReview(number: number): PendingReviewApi {
     return new GithubPendingReview(
-      (query, variables, inRepository = false) => this.graphql(query, variables, inRepository),
+      (query, variables) => this.graphql(query, variables),
+      (query, variables) => this.repoQuery(query, variables),
       number,
     )
   }

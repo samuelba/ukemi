@@ -246,11 +246,7 @@ const EVENTS: Record<ReviewVerdict, string> = {
 }
 
 // Runs a GraphQL document. With `inRepository`, the owner and name of the repository are added.
-export type GithubGraphql = (
-  query: string,
-  variables: Record<string, unknown>,
-  inRepository?: boolean,
-) => Promise<unknown>
+export type GithubGraphql = (query: string, variables: Record<string, unknown>) => Promise<unknown>
 
 // The pending review lives on GitHub: it is looked up on each change, and started by the first.
 export class GithubPendingReview implements PendingReviewApi {
@@ -261,14 +257,15 @@ export class GithubPendingReview implements PendingReviewApi {
 
   constructor(
     private readonly graphql: GithubGraphql,
+    // Queries inside the repository, with its owner and name.
+    private readonly repoQuery: GithubGraphql,
     private readonly number: number,
   ) {}
 
   private async pending(): Promise<{ pullRequestId: string; reviewId: string | null }> {
     const pull = foundPull(
-      pendingReviewSchema.parse(
-        await this.graphql(PENDING_REVIEW_QUERY, { number: this.number }, true),
-      ).data.repository.pullRequest,
+      pendingReviewSchema.parse(await this.repoQuery(PENDING_REVIEW_QUERY, { number: this.number }))
+        .data.repository.pullRequest,
       this.number,
     )
     return { pullRequestId: pull.id, reviewId: pull.reviews.nodes[0]?.id ?? null }
