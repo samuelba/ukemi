@@ -12,13 +12,13 @@ import { fetchRequestHead } from './review/reviewFlow'
 import { previousChange, type PreviousChange, type ReviewTarget } from './review/reviewSession'
 import { confirm, type PickItem } from './ui'
 
-interface CheckoutRemote {
-  name: string
-  url: string
-  add: boolean
-  // Ukemi added it for an earlier request, so this request's head joins its fetch list.
-  isRecorded: boolean
-}
+// Where the request's head comes from: the repository's own remote, a remote of the fork that is
+// already there, or a remote of the fork to add.
+type CheckoutRemote =
+  | { kind: 'main'; name: string }
+  // `isRecorded`: Ukemi added it for an earlier request, so this head joins its fetch list.
+  | { kind: 'existing'; name: string; url: string; isRecorded: boolean }
+  | { kind: 'add'; name: string; url: string }
 
 interface Checkout {
   commitId: string
@@ -175,7 +175,7 @@ async function chooseRemote(
   head: RequestHead,
 ): Promise<CheckoutRemote | undefined> {
   if (!head.isFork) {
-    return { name: target.remote, url: '', add: false, isRecorded: false }
+    return { kind: 'main', name: target.remote }
   }
   const fork = head.headRepository
   if (!fork) {
@@ -198,7 +198,12 @@ async function chooseRemote(
     projectPath: fork.projectPath,
   })
   if (existing) {
-    return { ...existing, add: false, isRecorded: recorded(existing.name) }
+    return {
+      kind: 'existing',
+      name: existing.name,
+      url: existing.url,
+      isRecorded: recorded(existing.name),
+    }
   }
   const mainUrl = remotes.find((remote) => remote.name === target.remote)?.url ?? ''
   const url = forkCloneUrl(fork, isSshRemoteUrl(mainUrl), target.host)
@@ -213,7 +218,7 @@ async function chooseRemote(
     'Add Remote',
     `#${head.number} comes from the fork ${fork.projectPath}. Ukemi adds ${url} as remote "${name}" and fetches only the request's branch from it. Clean Up removes the remote again.`,
   )
-  return agreed ? { name, url, add: true, isRecorded: false } : undefined
+  return agreed ? { kind: 'add', name, url } : undefined
 }
 
 async function applyCheckout(
@@ -224,14 +229,15 @@ async function applyCheckout(
   moveWorkingCopy: boolean,
 ): Promise<Checkout> {
   // Recorded first, so a background fetch never sees the new remote unscoped.
-  if (remote.add || remote.isRecorded) {
+  const isRecorded = remote.kind === 'add' || (remote.kind === 'existing' && remote.isRecorded)
+  if (isRecorded) {
     await recordRemoteRequest(
       model.root,
       { name: remote.name, url: remote.url },
       { number: head.number, headBranch: head.headBranch },
     )
   }
-  if (remote.add) {
+  if (remote.kind === 'add') {
     await model.repo.addRemote(remote.name, remote.url)
   }
   const commitId = await fetchRequestHead(model.repo, {
