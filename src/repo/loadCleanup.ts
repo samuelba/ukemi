@@ -126,7 +126,7 @@ async function loadRequestRemotes(
   const items = classifyRequestRemotes(records, urls, states)
   return Promise.all(
     items.map(async (item) =>
-      item.isMissing
+      item.isStale
         ? item
         : {
             ...item,
@@ -185,7 +185,7 @@ async function removeRequestRemote(
   repo: JjRepo,
   step: Extract<CleanupStep, { kind: 'removeRequestRemote' }>,
 ): Promise<void> {
-  if (!step.isMissing) {
+  if (!step.isStale) {
     const ids =
       step.abandonCommitIds.length > 0
         ? await repo.commitIds(
@@ -203,12 +203,12 @@ async function removeRequestRemote(
 // Removes a remote Ukemi added for requests, with the commits only it held.
 export async function dropRequestRemote(repo: JjRepo, name: string): Promise<void> {
   const remotes = await repo.remotes()
-  const isMissing = !remotes.some((remote) => remote.name === name)
-  const abandonCommitIds = isMissing ? [] : await repo.commitIds(requestRemoteAbandonRevset(name))
+  const isStale = !remotes.some((remote) => remote.name === name)
+  const abandonCommitIds = isStale ? [] : await repo.commitIds(requestRemoteAbandonRevset(name))
   await removeRequestRemote(repo, {
     kind: 'removeRequestRemote',
     name,
-    isMissing,
+    isStale,
     abandonCommitIds,
   })
 }

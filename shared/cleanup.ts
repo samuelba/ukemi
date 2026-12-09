@@ -72,8 +72,8 @@ export interface CleanupRequestRemote {
   requests: CleanupRemoteRequest[]
   detail: string
   checked: boolean
-  // Removed outside Ukemi already, so only Ukemi's record of it goes.
-  isMissing: boolean
+  // Removed outside Ukemi, or its name now points elsewhere, so only Ukemi's record of it goes.
+  isStale: boolean
   // The fetched commits that only this remote keeps visible.
   abandonCommitIds: readonly string[]
 }

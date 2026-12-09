@@ -77,7 +77,7 @@ export type CleanupStep =
   | {
       kind: 'removeRequestRemote'
       name: string
-      isMissing: boolean
+      isStale: boolean
       // What the panel showed. Only those of them that still qualify are abandoned.
       abandonCommitIds: readonly string[]
     }
@@ -152,7 +152,7 @@ export function classifyRequestRemotes(
         state: states.get(request.number) ?? ('unknown' as const),
       }))
       const liveUrl = remoteUrls.get(record.name)
-      const isMissing = liveUrl === undefined || !sameRemoteUrl(liveUrl, record.url)
+      const isStale = liveUrl === undefined || !sameRemoteUrl(liveUrl, record.url)
       const isDone =
         requests.length > 0 &&
         requests.every((request) => request.state === 'merged' || request.state === 'closed')
@@ -160,9 +160,9 @@ export function classifyRequestRemotes(
         name: record.name,
         url: record.url,
         requests,
-        detail: isMissing ? staleDetail(liveUrl) : requestRemoteDetail(requests),
-        checked: isMissing || isDone,
-        isMissing,
+        detail: isStale ? staleDetail(liveUrl) : requestRemoteDetail(requests),
+        checked: isStale || isDone,
+        isStale,
         abandonCommitIds: [],
       }
     })
@@ -176,8 +176,8 @@ function requestRemoteSteps(snapshot: CleanupSnapshot, selection: CleanupSelecti
     .map((remote) => ({
       kind: 'removeRequestRemote' as const,
       name: remote.name,
-      isMissing: remote.isMissing,
-      abandonCommitIds: remote.isMissing ? [] : remote.abandonCommitIds,
+      isStale: remote.isStale,
+      abandonCommitIds: remote.isStale ? [] : remote.abandonCommitIds,
     }))
 }
 

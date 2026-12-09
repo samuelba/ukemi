@@ -203,7 +203,7 @@ describe('classifyRequestRemotes', () => {
       ]),
     )
 
-    expect(items.map((item) => [item.name, item.checked, item.isMissing])).toEqual([
+    expect(items.map((item) => [item.name, item.checked, item.isStale])).toEqual([
       ['alice', true, false],
       ['gone', true, true],
       ['zed', false, false],
@@ -229,7 +229,7 @@ describe('classifyRequestRemotes', () => {
       new Map([[1, 'open' as const]]),
     )
 
-    expect(item).toMatchObject({ isMissing: true, checked: true })
+    expect(item).toMatchObject({ isStale: true, checked: true })
     expect(item?.detail).toMatch(/points elsewhere/)
   })
 })

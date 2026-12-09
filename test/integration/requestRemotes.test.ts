@@ -270,7 +270,7 @@ describe('request remotes', () => {
     const snapshot = await loadCleanup(repo, [], async () => new Map([[7, 'merged' as const]]))
 
     const [remote] = snapshot.requestRemotes
-    expect(remote).toMatchObject({ name: 'alice', checked: true, isMissing: false })
+    expect(remote).toMatchObject({ name: 'alice', checked: true, isStale: false })
     expect(remote?.abandonCommitIds).toHaveLength(2)
 
     await applyCleanupSteps(repo, cleanupSteps(snapshot, selection(['alice'])))
@@ -359,7 +359,7 @@ describe('request remotes', () => {
     jj(root, 'git', 'remote', 'remove', 'alice')
     const snapshot = await loadCleanup(repo, [])
 
-    expect(snapshot.requestRemotes[0]).toMatchObject({ isMissing: true, checked: true })
+    expect(snapshot.requestRemotes[0]).toMatchObject({ isStale: true, checked: true })
 
     await applyCleanupSteps(repo, cleanupSteps(snapshot, selection(['alice'])))
 
