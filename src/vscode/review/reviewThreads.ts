@@ -99,6 +99,7 @@ export class ReviewThreads {
     created.comments = thread.comments.map(
       (comment) =>
         new ReviewNote(comment, created, {
+          forge: session.forgeKind,
           reactions: session.reactionEdits.get(comment.id) ?? comment.reactions,
           canApply: onHead && suggestionOf(comment.body) !== null,
         }),

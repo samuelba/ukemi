@@ -172,10 +172,12 @@ describe('overviewMarkdown', () => {
     expect(text).toContain('<img src="https://gitlab.com/g/r/uploads/x.png">')
   })
 
-  test('leaves GitHub links alone and says when there is no description', () => {
+  test('leaves GitHub links alone, breaks GitHub lines and says when there is no description', () => {
     const github = { ...overview, url: 'https://github.com/o/r/pull/3', body: ' ' }
 
     expect(overviewMarkdown(github, 'github')).toContain('_No description._')
+    expect(overviewMarkdown({ ...github, body: 'a\nb' }, 'github')).toContain('a  \nb')
+    expect(overviewMarkdown({ ...overview, body: 'a\nb' }, 'gitlab')).toContain('a\nb')
     expect(absoluteUploads('![a](/uploads/a.png)', github.url, 'github')).toBe(
       '![a](/uploads/a.png)',
     )

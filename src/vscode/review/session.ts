@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { resolve, sep } from 'node:path'
 import * as vscode from 'vscode'
+import type { ForgeKind } from '../../../shared/protocol'
 import {
   anchorThreads,
   type LoadedReview,
@@ -17,6 +18,7 @@ export interface Session {
   model: RepoModel
   target: ReviewTarget
   review: LoadedReview
+  forgeKind: ForgeKind
   // The signed-in user's pending review. Null when the forge or its client cannot write one.
   api: PendingReviewApi | null
   viewStates: Map<string, ViewState>
@@ -46,7 +48,7 @@ export function newSession(
   model: RepoModel,
   target: ReviewTarget,
   review: LoadedReview,
-  fields: Pick<Session, 'api' | 'viewStates' | 'viewsOnForge' | 'stopWatching'>,
+  fields: Pick<Session, 'forgeKind' | 'api' | 'viewStates' | 'viewsOnForge' | 'stopWatching'>,
 ): Session {
   return {
     model,

@@ -1,11 +1,14 @@
 import * as vscode from 'vscode'
 import { isDraftThread } from '../../app/review/reviewSession'
+import type { ForgeKind } from '../../../shared/protocol'
 import { showEmoji } from '../../app/review/emoji'
+import { hardLineBreaks } from '../../app/review/markdownBlocks'
 import { REACTION_EMOJI } from '../../app/review/reactions'
 import { showSuggestions } from '../../app/review/suggestion'
 import { REACTIONS, type Reaction, type ReviewComment, type ReviewThread } from '../../forge/types'
 
 interface NoteOptions {
+  forge: ForgeKind
   reactions?: readonly Reaction[]
   canApply?: boolean
 }
@@ -19,15 +22,17 @@ export class ReviewNote implements vscode.Comment {
   readonly contextValue: string
   readonly timestamp: Date | undefined
   reactions: vscode.CommentReaction[] | undefined
+  private readonly forge: ForgeKind
 
   // `canApply`: a suggestion on lines of the current head.
   constructor(
     readonly source: ReviewComment,
     readonly parent: vscode.CommentThread,
-    { reactions: given = source.reactions, canApply = false }: NoteOptions = {},
+    { forge, reactions: given = source.reactions, canApply = false }: NoteOptions,
   ) {
     const timestamp = new Date(source.createdAt)
-    this.body = markdown(source.body)
+    this.forge = forge
+    this.body = commentMarkdown(source.body, forge)
     this.author = { name: source.author ?? (source.isDraft ? 'You' : 'ghost') }
     this.label = source.isDraft ? 'Pending' : undefined
     this.contextValue = source.isDraft ? 'draft' : canApply ? 'suggestion' : 'comment'
@@ -46,7 +51,7 @@ export class ReviewNote implements vscode.Comment {
 
   setEditing(isEditing: boolean): void {
     this.mode = isEditing ? vscode.CommentMode.Editing : vscode.CommentMode.Preview
-    this.body = isEditing ? this.source.body : markdown(this.source.body)
+    this.body = isEditing ? this.source.body : commentMarkdown(this.source.body, this.forge)
     this.parent.comments = [...this.parent.comments]
   }
 }
@@ -86,8 +91,9 @@ function commentReactions(given: readonly Reaction[]): vscode.CommentReaction[] 
 }
 
 // The body is markdown from the forge: it renders without commands or HTML.
-function markdown(text: string): vscode.MarkdownString {
-  return new vscode.MarkdownString(showEmoji(showSuggestions(text)))
+export function commentMarkdown(text: string, forge: ForgeKind): vscode.MarkdownString {
+  const shown = showEmoji(showSuggestions(text))
+  return new vscode.MarkdownString(forge === 'github' ? hardLineBreaks(shown) : shown)
 }
 
 export function threadLabel(thread: ReviewThread): string | undefined {

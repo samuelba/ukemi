@@ -15,7 +15,7 @@ import { confirm } from '../../app/ui'
 import type { ForgeClient, NewReviewThread, PendingReviewApi } from '../../forge/types'
 import type { RepoModel } from '../../repo/repoModel'
 import { applySuggestion, documentLines, lastLine } from './applySuggestion'
-import { ReviewNote, UnsentNote } from './reviewNote'
+import { commentMarkdown, ReviewNote, UnsentNote } from './reviewNote'
 import type { ReviewThreads } from './reviewThreads'
 import { placeOf, type Session } from './session'
 
@@ -23,10 +23,10 @@ const REFRESH = 'Refresh'
 const COPY_COMMENT = 'Copy Comment'
 
 // Keeps a new comment in view until the threads load again with it, or for good when they cannot.
-function showSent(thread: vscode.CommentThread, text: string): void {
+function showSent(thread: vscode.CommentThread, text: string, forge: ForgeKind): void {
   thread.comments = [
     {
-      body: new vscode.MarkdownString(text),
+      body: commentMarkdown(text, forge),
       mode: vscode.CommentMode.Preview,
       author: { name: 'You' },
       label: 'Pending',
@@ -40,7 +40,6 @@ export interface CommentsHost {
   env(): CommandEnv
   session(): Session | null
   client(model: RepoModel): Promise<ForgeClient | null>
-  forgeKind(model: RepoModel): Promise<ForgeKind>
   // False when the threads could not be loaded.
   reloadThreads(session: Session): Promise<boolean>
   reload(session: Session): Promise<void>
@@ -125,7 +124,7 @@ export class ReviewComments {
     ) {
       return
     }
-    showSent(reply.thread, reply.text)
+    showSent(reply.thread, reply.text, session.forgeKind)
     if (await this.host.reloadThreads(session)) {
       reply.thread.dispose()
     }
@@ -209,15 +208,14 @@ export class ReviewComments {
     }
     const document = await vscode.workspace.openTextDocument(thread.uri)
     const lines = documentLines(document).slice(range.start.line, lastLine(range) + 1)
-    return suggestionBlock(lines, await this.host.forgeKind(session.model))
+    return suggestionBlock(lines, session.forgeKind)
   }
 
   private async applySuggestion(note: unknown): Promise<void> {
     const session = this.host.session()
     const thread = note instanceof ReviewNote ? this.threads.threadFor(note.parent) : undefined
     if (session && thread && note instanceof ReviewNote) {
-      const kind = await this.host.forgeKind(session.model)
-      await applySuggestion(this.host.env(), session, thread, note.source.body, kind)
+      await applySuggestion(this.host.env(), session, thread, note.source.body, session.forgeKind)
     }
   }
 

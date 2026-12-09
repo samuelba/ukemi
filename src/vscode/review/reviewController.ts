@@ -1,5 +1,4 @@
 import * as vscode from 'vscode'
-import type { ForgeKind } from '../../../shared/protocol'
 import type { CommandEnv, Handler } from '../../app/commands/context'
 import { commitView } from '../../app/commitView'
 import { Debouncer } from '../../app/debouncer'
@@ -97,7 +96,6 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
         env,
         session: () => this.session,
         client: (model) => this.client(model),
-        forgeKind: (model) => this.forgeKind(model),
         reloadThreads: (session) => this.reloadThreads(session),
         reload: (session) => this.reload(session, session.target),
       },
@@ -274,6 +272,7 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     }
     this.clear()
     const session = newSession(model, target, review, {
+      forgeKind: client?.kind ?? 'github',
       api: client?.pendingReview?.(target.number) ?? null,
       viewStates,
       viewsOnForge: keepsViewedOnForge(client),
@@ -347,10 +346,6 @@ export class ReviewController implements vscode.Disposable, ReviewFilesSource, R
     return this.env()
       .forge.client(model, false)
       .catch(() => null)
-  }
-
-  private async forgeKind(model: RepoModel): Promise<ForgeKind> {
-    return (await this.client(model))?.kind ?? 'github'
   }
 
   private async load(model: RepoModel, target: ReviewTarget): Promise<LoadedReview | undefined> {

@@ -1,5 +1,6 @@
 import type { ForgeKind } from '../../../shared/protocol'
 import type { RequestOverview } from '../../forge/types'
+import { hardLineBreaks } from './markdownBlocks'
 
 const STATE_LABEL: Readonly<Record<RequestOverview['state'], string>> = {
   open: 'Open',
@@ -44,7 +45,8 @@ export function overviewMarkdown(overview: RequestOverview, kind: ForgeKind): st
     `| Reviewers | ${people(overview.reviewers)} |`,
     ...(overview.labels.length > 0 ? [`| Labels | ${overview.labels.map(code).join(' ')} |`] : []),
   ]
-  const body = overview.body.trim()
+  const trimmed = overview.body.trim()
+  const body = kind === 'github' ? hardLineBreaks(trimmed) : trimmed
   return [
     `# ${overview.title} (#${overview.number})`,
     '',

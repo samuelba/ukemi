@@ -51,3 +51,10 @@ export function mapMarkdown(body: string, mappers: MarkdownMappers): string {
   }
   return shown.join('\n')
 }
+
+// GitHub breaks a comment's line where its text does; CommonMark, as VS Code renders it, joins them.
+export function hardLineBreaks(body: string): string {
+  return mapMarkdown(body.replace(/\r\n?/g, '\n'), {
+    prose: (line) => (line.trim() === '' || /( {2}|\\)$/.test(line) ? line : `${line}  `),
+  })
+}
