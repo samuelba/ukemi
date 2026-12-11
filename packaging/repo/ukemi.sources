@@ -4,4 +4,7 @@ Types: deb
 URIs: https://samuelba.dev/ukemi/deb
 Suites: stable
 Components: main
+# The architectures the repository builds for: without this, apt on a system with i386 enabled
+# notes that it skips the i386 index.
+Architectures: amd64 arm64
 Signed-By: /etc/apt/keyrings/ukemi.asc
