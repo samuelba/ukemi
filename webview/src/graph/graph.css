@@ -847,6 +847,19 @@
   margin: 0;
 }
 
+.commit-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+/* The card is where a long name can be read in full, so its badges wrap. */
+.commit-card .badge {
+  max-width: 100%;
+  white-space: normal;
+  vertical-align: middle;
+}
+
 .commit-card-id {
   font-family: var(--vscode-editor-font-family);
 }

@@ -1,7 +1,5 @@
-import type { CommitView, RequestBadge, ViewSettings } from '../../../shared/protocol'
-import { stackLabel } from '../../../shared/stack'
+import type { CommitView, ViewSettings } from '../../../shared/protocol'
 import { listRefs, type Ref } from './refPlacement'
-import { CI_LABEL, REQUEST_LABEL, showCi } from './requestMeta'
 import { statusWords } from './rowStatus'
 
 export interface HoverDetails {
@@ -9,23 +7,11 @@ export interface HoverDetails {
   body: string
   states: string[]
   refs: Ref[]
-  requests: { number: number; title: string; status: string }[]
-}
-
-function requestStatus(request: RequestBadge, ciOnlyMine: boolean): string {
-  const hasCi = request.ci !== 'none' && showCi(request, ciOnlyMine)
-  return [
-    REQUEST_LABEL[request.state],
-    hasCi && `CI ${CI_LABEL[request.ci]}`,
-    request.stack && `${stackLabel(request.stack)} in stack`,
-  ]
-    .filter(Boolean)
-    .join(' · ')
 }
 
 export function hoverDetails(
   commit: CommitView,
-  settings: Pick<ViewSettings, 'showGitTags' | 'ciOnlyMine'>,
+  settings: Pick<ViewSettings, 'showGitTags'>,
 ): HoverDetails {
   const [subject = '', ...body] = commit.description.trim().split('\n')
   return {
@@ -34,10 +20,5 @@ export function hoverDetails(
     // The card names the author, so it need not say that the change is someone else's.
     states: statusWords({ ...commit, isMine: true }),
     refs: listRefs(commit, settings.showGitTags),
-    requests: commit.requests.map((request) => ({
-      number: request.number,
-      title: request.title,
-      status: requestStatus(request, settings.ciOnlyMine),
-    })),
   }
 }

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { staleRequestsNote } from '../../../shared/forgeStale'
 import type { CommitView, ViewSettings } from '../../../shared/protocol'
 import { splitId } from '../shared/format'
+import { RefFace, refClass, RequestFace, requestClass } from './badgeFaces'
 import { hoverDetails } from './hoverDetails'
 import { placeCard } from './hoverPlacement'
 import { refNote, type Ref } from './refPlacement'
@@ -42,11 +43,19 @@ export function CommitHover({ commitsById, settings, refreshError }: CommitHover
     : null
 }
 
-function Fact({ name, children }: { name: string; children: ReactNode }) {
+function Fact({
+  name,
+  className,
+  children,
+}: {
+  name: string
+  className?: string
+  children: ReactNode
+}) {
   return (
     <>
       <dt>{name}</dt>
-      <dd>{children}</dd>
+      <dd className={className}>{children}</dd>
     </>
   )
 }
@@ -135,12 +144,14 @@ function CommitCard({
           const refs = details.refs.filter((ref) => kinds.includes(ref.kind))
           return (
             refs.length > 0 && (
-              <Fact key={title} name={title}>
+              <Fact key={title} name={title} className="commit-card-badges">
                 {refs.map((ref) => {
                   const note = refNote(ref)
                   return (
                     <div key={`${ref.kind}-${ref.label}`}>
-                      {ref.label}
+                      <span className={refClass(ref)}>
+                        <RefFace gitRef={ref} />
+                      </span>
                       {note && <Note>{note}</Note>}
                     </div>
                   )
@@ -149,12 +160,14 @@ function CommitCard({
             )
           )
         })}
-        {details.requests.length > 0 && (
-          <Fact name="Requests">
-            {details.requests.map((request) => (
+        {commit.requests.length > 0 && (
+          <Fact name="Requests" className="commit-card-badges">
+            {commit.requests.map((request) => (
               <div key={request.number}>
-                #{request.number} {request.title}
-                <Note>{request.status}</Note>
+                <span className={requestClass(request, refreshError !== undefined)}>
+                  <RequestFace request={request} ciOnlyMine={settings.ciOnlyMine} />
+                </span>{' '}
+                {request.title}
               </div>
             ))}
             {refreshError && <Note>{staleRequestsNote(refreshError)}</Note>}

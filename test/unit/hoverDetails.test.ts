@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import type { CommitView, RequestBadge } from '../../shared/protocol'
+import type { CommitView } from '../../shared/protocol'
 import { hoverDetails } from '../../webview/src/graph/hoverDetails'
 
 const person = { name: 'Ada', email: 'ada@example.com', timestamp: '2026-12-15T14:02:00Z' }
@@ -35,22 +35,7 @@ function commit(overrides: Partial<CommitView> = {}): CommitView {
   }
 }
 
-function request(overrides: Partial<RequestBadge> = {}): RequestBadge {
-  return {
-    number: 7,
-    title: 'Stop on timeout',
-    url: 'https://example.com/7',
-    state: 'open',
-    isMine: true,
-    headBranch: 'fix',
-    baseBranch: 'main',
-    ci: 'success',
-    checks: [],
-    ...overrides,
-  }
-}
-
-const options = { showGitTags: true, ciOnlyMine: true }
+const options = { showGitTags: true }
 
 describe('hoverDetails', () => {
   test('splits the description into its subject and body', () => {
@@ -81,17 +66,6 @@ describe('hoverDetails', () => {
       tags: ['v1'],
     })
     expect(hoverDetails(tagged, options).refs).toHaveLength(10)
-    expect(hoverDetails(tagged, { ...options, showGitTags: false }).refs).toHaveLength(9)
-  })
-
-  test.each([
-    ['an open request', {}, 'Open · CI passed'],
-    ['a stacked request', { stack: { position: 1, size: 3 } }, 'Open · CI passed · 1/3 in stack'],
-    ['a request without CI', { ci: 'none' }, 'Open'],
-    ['a merged request', { state: 'merged' }, 'Merged'],
-    ["someone else's request", { isMine: false }, 'Open'],
-  ] as const)('describes %s', (_case, overrides, expected) => {
-    const details = hoverDetails(commit({ requests: [request(overrides)] }), options)
-    expect(details.requests).toEqual([{ number: 7, title: 'Stop on timeout', status: expected }])
+    expect(hoverDetails(tagged, { showGitTags: false }).refs).toHaveLength(9)
   })
 })

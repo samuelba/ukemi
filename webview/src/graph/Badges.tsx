@@ -1,10 +1,10 @@
 import type { DragEvent } from 'react'
 import type { CommitCi, CommitView, RequestBadge } from '../../../shared/protocol'
-import { stackLabel } from '../../../shared/stack'
 import { isDesktop, postMessage, vscodeContext } from '../shared/hostApi'
-import { refNote, visibleRefs, type Ref } from './refPlacement'
+import { RefFace, refClass, RequestFace, requestClass } from './badgeFaces'
+import { visibleRefs, type Ref } from './refPlacement'
 import { RequestHover, TrunkCiHover } from './RequestHover'
-import { CI_LABEL, CiStatusIcon, REQUEST_LABEL, showCi } from './requestMeta'
+import { CI_LABEL, CiStatusIcon, showCi } from './requestMeta'
 
 export const BOOKMARK_MIME = 'application/x-ukemi-bookmark'
 
@@ -82,14 +82,13 @@ function RefBadge({
   hasForge,
   trunkName,
 }: Omit<RefBadgesProps, 'refs' | 'limit'> & { gitRef: Ref }) {
-  const label = <span className="badge-label">{ref.label}</span>
+  const face = <RefFace gitRef={ref} />
   switch (ref.kind) {
     case 'local': {
-      const { name, synced, conflict } = ref.bookmark
-      const note = refNote(ref)
+      const { name, synced } = ref.bookmark
       return (
         <span
-          className={`badge bookmark${synced ? '' : ' unsynced'}${conflict ? ' conflict' : ''}`}
+          className={refClass(ref)}
           draggable
           onDragStart={onBookmarkDrag(name)}
           data-vscode-context={vscodeContext({
@@ -103,23 +102,14 @@ function RefBadge({
             hasForge,
           })}
         >
-          <i className="codicon codicon-bookmark" />
-          {label}
-          {note && (
-            <>
-              <span className="badge-mark" aria-hidden="true">
-                {conflict ? '??' : '*'}
-              </span>
-              <span className="sr-only">{note}</span>
-            </>
-          )}
+          {face}
         </span>
       )
     }
     case 'remote':
       return (
         <span
-          className="badge bookmark remote"
+          className={refClass(ref)}
           data-vscode-context={vscodeContext({
             webviewSection: 'ukemi.bookmark',
             repoId,
@@ -130,21 +120,15 @@ function RefBadge({
             isTracked: ref.bookmark.tracked,
           })}
         >
-          <i className="codicon codicon-cloud" />
-          {label}
+          {face}
         </span>
       )
     case 'tag':
-      return (
-        <span className="badge tag">
-          <i className="codicon codicon-tag" />
-          {label}
-        </span>
-      )
+      return <span className={refClass(ref)}>{face}</span>
     case 'workspace':
       return (
         <span
-          className="badge workspace"
+          className={refClass(ref)}
           data-vscode-context={vscodeContext({
             webviewSection: 'ukemi.workspace',
             repoId,
@@ -152,8 +136,7 @@ function RefBadge({
             isDefault: ref.name === 'default',
           })}
         >
-          <i className="codicon codicon-folder" />
-          {label}
+          {face}
         </span>
       )
   }
@@ -244,10 +227,9 @@ function RequestBadge({
   ciOnlyMine: boolean
   refreshError: string | undefined
 }) {
-  const details = showCi(request, ciOnlyMine)
   const badge = (
     <span
-      className={`badge request request-${request.state}${refreshError ? ' stale' : ''}`}
+      className={requestClass(request, refreshError !== undefined)}
       data-vscode-context={vscodeContext({
         webviewSection: 'ukemi.request',
         repoId,
@@ -258,10 +240,7 @@ function RequestBadge({
         isStacked: request.stack !== undefined,
       })}
     >
-      <i className="codicon codicon-git-pull-request" />#{request.number}
-      {request.stack && <span className="request-stack">{stackLabel(request.stack)}</span>}
-      <span className="request-state">{REQUEST_LABEL[request.state]}</span>
-      {details && <CiStatusIcon state={request.ci} />}
+      <RequestFace request={request} ciOnlyMine={ciOnlyMine} />
       <button
         type="button"
         className="request-link"
@@ -275,7 +254,7 @@ function RequestBadge({
       </button>
     </span>
   )
-  if (!details) {
+  if (!showCi(request, ciOnlyMine)) {
     return badge
   }
   return (
