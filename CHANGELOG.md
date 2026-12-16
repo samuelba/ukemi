@@ -5,17 +5,16 @@
 
 ### Features
 
-* **graph:** add a setting for where branch and tag badges go ([db6551d](https://github.com/samuelba/ukemi/commit/db6551dda70d747553cb2e0c998d3cc9cbc40023))
-* **graph:** shorten the scope of a description before its subject ([43886af](https://github.com/samuelba/ukemi/commit/43886afe96cf7b3b6558cbe1d53cfff620ef39a6))
-* **graph:** show branch and tag badges below the description ([3bd4617](https://github.com/samuelba/ukemi/commit/3bd4617c70c94adb731ffe4b95a6c769089566d5))
-* **graph:** show one card with all details when hovering a change ([6beb5f0](https://github.com/samuelba/ukemi/commit/6beb5f01f866cf56a929dd0b1acb12966acb9ad1))
-* **graph:** show the refs and requests in the hover card as badges ([a72a8c9](https://github.com/samuelba/ukemi/commit/a72a8c93e7411fbd65fa27c7c58524da5d238f88))
-* **graph:** show the refs and requests in the hover card as badges ([76f18bf](https://github.com/samuelba/ukemi/commit/76f18bf5a68be0593b71cc74456e45454bc4e040))
+* **graph:** add a setting for where branch and tag badges go (@samuelba) ([db6551d](https://github.com/samuelba/ukemi/commit/db6551dda70d747553cb2e0c998d3cc9cbc40023))
+* **graph:** shorten the scope of a description before its subject (@samuelba) ([43886af](https://github.com/samuelba/ukemi/commit/43886afe96cf7b3b6558cbe1d53cfff620ef39a6))
+* **graph:** show branch and tag badges below the description (@samuelba) ([3bd4617](https://github.com/samuelba/ukemi/commit/3bd4617c70c94adb731ffe4b95a6c769089566d5))
+* **graph:** show one card with all details when hovering a change (@samuelba) ([6beb5f0](https://github.com/samuelba/ukemi/commit/6beb5f01f866cf56a929dd0b1acb12966acb9ad1))
+* **graph:** show the refs and requests in the hover card as badges (@samuelba) ([76f18bf](https://github.com/samuelba/ukemi/commit/76f18bf5a68be0593b71cc74456e45454bc4e040))
 
 
 ### Bug Fixes
 
-* limit the apt source to the architectures the repository builds for ([42153c9](https://github.com/samuelba/ukemi/commit/42153c9f9698fa5ed435bef7ea02106a538d9b2d))
+* limit the apt source to the architectures the repository builds for (@samuelba) ([42153c9](https://github.com/samuelba/ukemi/commit/42153c9f9698fa5ed435bef7ea02106a538d9b2d))
 
 ## [0.22.0](https://github.com/samuelba/ukemi/compare/v0.21.1...v0.22.0) (2026-12-09)
 
