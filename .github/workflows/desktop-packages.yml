@@ -1,10 +1,9 @@
 name: Desktop packages
 
-# Builds every installer of the standalone app, so packaging breaks show up before a release.
+# Builds every installer of the standalone app, so packaging breaks show up before a release. Not on
+# main: the pull request was built already, and the Release workflow builds each release. GitHub is
+# short of macOS runners, so a needless build can hold up a release.
 on:
-  push:
-    branches:
-      - main
   pull_request:
     paths:
       - electron-builder.yml
@@ -17,6 +16,7 @@ on:
       - .github/workflows/desktop-packages.yml
       - packaging/repo/**
       - scripts/check-linux-packages.sh
+      - scripts/stage-node-pty.mjs
       - .github/actions/linux-packaging/**
   workflow_dispatch:
 
@@ -26,6 +26,8 @@ concurrency:
 
 jobs:
   package:
+    # The release pull request only changes the version and the changelog.
+    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
     strategy:
       fail-fast: false
       matrix:
