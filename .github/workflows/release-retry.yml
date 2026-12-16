@@ -1,0 +1,63 @@
+name: Release retry
+
+# GitHub cancels a job that gets no runner within 15 minutes, which happens to the macOS build when
+# runners are short. This runs such jobs of a release again. A job that really failed is left alone.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+
+concurrency:
+  group: release-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    # Only after the first attempt: the job below waits for the later ones itself.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Run the jobs that got no runner again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          MAX_ATTEMPTS: 5
+        run: |
+          set -euo pipefail
+
+          attempt() { gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .run_attempt; }
+          status() { gh api "repos/$GH_REPO/actions/runs/$RUN" --jq .status; }
+
+          only_missing_runners() {
+            local jobs job messages
+            jobs="$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs" \
+              --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | .id')" || exit 1
+            [ -n "$jobs" ] || return 1
+            for job in $jobs; do
+              messages="$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')" || exit 1
+              [[ "$messages" == *'was not acquired by Runner'* ]] || return 1
+            done
+          }
+
+          while only_missing_runners; do
+            current="$(attempt)"
+            if [ "$current" -ge "$MAX_ATTEMPTS" ]; then
+              echo "::error::Run $RUN got no runner in $current attempts. Run its failed jobs again by hand."
+              exit 1
+            fi
+            echo "Attempt $current got no runner, trying again"
+            gh run rerun "$RUN" --failed
+            until [ "$(attempt)" -gt "$current" ] && [ "$(status)" = completed ]; do
+              sleep 60
+            done
+          done
+          echo "No job of run $RUN is waiting for a retry"
