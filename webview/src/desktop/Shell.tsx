@@ -43,6 +43,7 @@ const DEFAULT_SETTINGS: ViewSettings = {
   showFullPaths: false,
   showLineStats: false,
   showGitTags: true,
+  refPlacement: 'below',
   previewDrops: true,
   changedFilesView: 'list',
   ciOnlyMine: true,

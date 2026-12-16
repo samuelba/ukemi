@@ -6,7 +6,7 @@ import {
   type SavedRevset,
 } from '../../shared/model'
 import { savedRevsetList } from '../../shared/savedRevsets'
-import type { ChangedFilesView } from '../../shared/protocol'
+import type { ChangedFilesView, RefPlacement } from '../../shared/protocol'
 import type { HostLists } from '../forge/detect'
 import { ghHosts } from '../forge/ghConfig'
 import { glabHosts } from '../forge/glabConfig'
@@ -34,6 +34,7 @@ export interface UkemiConfig {
   showFullPaths: boolean
   showLineStats: boolean
   showGitTags: boolean
+  refPlacement: RefPlacement
   previewDrops: boolean
   changedFilesView: ChangedFilesView
   snapshotOnRefresh: boolean
@@ -117,6 +118,7 @@ export function updateForRepository(
 }
 
 const CHANGED_FILES_VIEWS = ['list', 'tree'] as const satisfies readonly ChangedFilesView[]
+const REF_PLACEMENTS = ['below', 'auto', 'inline'] as const satisfies readonly RefPlacement[]
 const GIT_WORKTREE_MODES = ['auto', 'always', 'never'] as const satisfies readonly GitWorktreeMode[]
 
 // settings.json is edited by hand, so a value can have the wrong type.
@@ -167,6 +169,7 @@ export function readSettings(c: SettingsSource): UkemiConfig {
     showFullPaths: c.get<boolean>('showFullPaths', false),
     showLineStats: c.get<boolean>('showLineStats', false),
     showGitTags: c.get<boolean>('showGitTags', true),
+    refPlacement: oneOf(c.get<string>('refPlacement', 'below'), REF_PLACEMENTS, 'below'),
     previewDrops: c.get<boolean>('previewDrops', true),
     changedFilesView: oneOf(c.get<string>('changedFilesView', 'list'), CHANGED_FILES_VIEWS, 'list'),
     snapshotOnRefresh: c.get<boolean>('workspaces.snapshotOnRefresh', false),

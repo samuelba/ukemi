@@ -2941,6 +2941,21 @@
           "default": true,
           "description": "Show git tags on changes in the graph."
         },
+        "ukemi.refPlacement": {
+          "type": "string",
+          "enum": [
+            "below",
+            "auto",
+            "inline"
+          ],
+          "default": "below",
+          "enumDescriptions": [
+            "On a second line, under the description.",
+            "On a second line when the graph is narrow, otherwise after the description.",
+            "On the same line, after the description."
+          ],
+          "description": "Where the bookmark, tag and workspace badges of a change go in the graph."
+        },
         "ukemi.previewDrops": {
           "type": "boolean",
           "default": true,

@@ -113,11 +113,15 @@ export type ViewStatus = 'loading' | 'ready' | 'no-folder' | 'no-repo' | 'no-jj'
 
 export type ChangedFilesView = 'list' | 'tree'
 
+// Where the branch, tag and workspace badges of a change go. `auto` follows the graph's width.
+export type RefPlacement = 'below' | 'auto' | 'inline'
+
 export interface ViewSettings {
   changeIdLength: number
   showFullPaths: boolean
   showLineStats: boolean
   showGitTags: boolean
+  refPlacement: RefPlacement
   // A dropped change shows the resulting graph first, with a button that applies it.
   previewDrops: boolean
   changedFilesView: ChangedFilesView
