@@ -557,6 +557,11 @@
   display: none;
 }
 
+/* Inline refs stay put under the pointer: the actions open to their left and the time stays. */
+.commit-head.has-refs:hover .time {
+  display: inline;
+}
+
 .badges {
   display: inline-flex;
   flex: 0 1 auto;
@@ -564,6 +569,16 @@
   gap: 4px;
   min-width: 0;
   overflow: hidden;
+}
+
+.badges.refs {
+  max-width: 40%;
+}
+
+.badges.refs .badge:not(.more) {
+  flex: 0 1 auto;
+  min-width: 3.5em;
+  max-width: 100%;
 }
 
 .badge {
@@ -578,7 +593,22 @@
   overflow: hidden;
   font-size: 0.85em;
   line-height: 16px;
+  white-space: nowrap;
+}
+
+.badge-label {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.badge-mark,
+.badge .codicon {
+  flex: none;
+}
+
+.badge.more {
+  color: var(--vscode-descriptionForeground);
 }
 
 .badge .codicon {
@@ -711,11 +741,15 @@
   font-size: 0.85em;
 }
 
-.request-row {
+.ref-row {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 0 0 2px;
+  padding: 0 0 3px;
+}
+
+.ref-row .badge {
+  max-width: 100%;
 }
 
 .request-hover {

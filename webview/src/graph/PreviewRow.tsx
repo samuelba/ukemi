@@ -3,6 +3,7 @@ import type { GraphRow } from '../../../shared/graphLayout'
 import type { CommitView } from '../../../shared/protocol'
 import { splitId, title } from '../shared/format'
 import { GraphCell } from './GraphCell'
+import type { RefLayout } from './refPlacement'
 
 interface PreviewRowProps {
   node: PreviewNode
@@ -10,6 +11,7 @@ interface PreviewRowProps {
   row: GraphRow
   lanes: number
   changeIdLength: number
+  refLayout: RefLayout
 }
 
 // What the commit would look like in this row: a copy is a new mutable change without the
@@ -41,10 +43,23 @@ const ROLE_TITLES: Record<NonNullable<PreviewNode['role']>, string> = {
 }
 
 // A row of the previewed graph. It only shows: dragging, menus and actions wait for Apply.
-export function PreviewRow({ node, commit, row, lanes, changeIdLength }: PreviewRowProps) {
+export function PreviewRow({
+  node,
+  commit,
+  row,
+  lanes,
+  changeIdLength,
+  refLayout,
+}: PreviewRowProps) {
   const shown = shownCommit(node, commit, row)
   const change = splitId(commit.changeId, commit.changePrefix, changeIdLength)
   const summary = title(commit.description)
+  const hasRefs = shown.localBookmarks.length > 0
+  const bookmarks = shown.localBookmarks.slice(0, refLayout.limit).map((bookmark) => (
+    <span key={bookmark.name} className="badge bookmark">
+      <span className="badge-label">{bookmark.name}</span>
+    </span>
+  ))
   const classes = ['commit', 'preview-row', node.role && `preview-${node.role}`]
     .filter(Boolean)
     .join(' ')
@@ -67,19 +82,12 @@ export function PreviewRow({ node, commit, row, lanes, changeIdLength }: Preview
               <span className="id-rest">{change.rest}</span>
             </span>
           )}
-          {shown.localBookmarks.length > 0 && (
-            <span className="badges">
-              {shown.localBookmarks.map((bookmark) => (
-                <span key={bookmark.name} className="badge bookmark">
-                  {bookmark.name}
-                </span>
-              ))}
-            </span>
-          )}
           <span className={`summary${summary ? '' : ' muted'}`}>
             {summary || placeholder(shown)}
           </span>
+          {hasRefs && !refLayout.isBelow && <span className="badges refs">{bookmarks}</span>}
         </div>
+        {hasRefs && refLayout.isBelow && <div className="ref-row">{bookmarks}</div>}
       </div>
     </div>
   )
