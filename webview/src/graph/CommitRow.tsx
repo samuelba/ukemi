@@ -267,7 +267,7 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
   const hasInlineRefs = !props.refLayout.isBelow && refs.length > 0
 
   const time = (
-    <span className="time" title={`${commit.author.name} · ${commit.committer.timestamp}`}>
+    <span className="time">
       <RelativeTime timestamp={commit.committer.timestamp} />
     </span>
   )
@@ -407,7 +407,6 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
           <span
             id={`${nameId}-change`}
             className={`change-id${commit.isDivergent ? ' divergent' : ''}`}
-            title={commit.changeId}
           >
             <span className="id-prefix">{change.prefix}</span>
             <span className="id-rest">{change.rest}</span>
@@ -420,7 +419,6 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
             id={`${nameId}-summary`}
             description={commit.description}
             placeholder={placeholder}
-            tooltip={commit.description || undefined}
           />
           {statusText && (
             <span id={`${nameId}-status`} className="sr-only">

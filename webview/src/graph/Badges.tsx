@@ -1,19 +1,12 @@
 import type { DragEvent } from 'react'
-import type { CiState, CommitCi, CommitView, RequestBadge } from '../../../shared/protocol'
-import { staleRequestsNote } from '../../../shared/forgeStale'
+import type { CommitCi, CommitView, RequestBadge } from '../../../shared/protocol'
 import { stackLabel } from '../../../shared/stack'
 import { isDesktop, postMessage, vscodeContext } from '../shared/hostApi'
 import { refNote, visibleRefs, type Ref } from './refPlacement'
 import { RequestHover, TrunkCiHover } from './RequestHover'
-import { CiStatusIcon, REQUEST_LABEL } from './requestMeta'
+import { CI_LABEL, CiStatusIcon, REQUEST_LABEL, showCi } from './requestMeta'
 
 export const BOOKMARK_MIME = 'application/x-ukemi-bookmark'
-
-function stackTitle(request: RequestBadge): string {
-  return request.stack
-    ? ` — request ${request.stack.position} of ${request.stack.size} in the stack`
-    : ''
-}
 
 function openExternal(url: string): void {
   postMessage({ type: 'openUrl', url })
@@ -28,11 +21,6 @@ function HereIcon() {
       />
     </svg>
   )
-}
-
-function showCi(request: RequestBadge, ciOnlyMine: boolean): boolean {
-  const isOpen = request.state !== 'merged' && request.state !== 'closed'
-  return isOpen && (!ciOnlyMine || request.isMine)
 }
 
 function onBookmarkDrag(name: string) {
@@ -53,16 +41,12 @@ export function StateBadges({ commit }: { commit: CommitView }) {
     <span className="badges">
       {commit.isWorkingCopy && (
         // The app's graph has room for the words; the extension's sidebar keeps the bare icon.
-        <span className={`badge here${isDesktop ? ' labeled' : ''}`} title="you are here">
+        <span className={`badge here${isDesktop ? ' labeled' : ''}`}>
           <HereIcon />
-          {isDesktop && 'you are here'}
+          {isDesktop ? 'you are here' : <span className="sr-only">you are here</span>}
         </span>
       )}
-      {isEmptyHere && (
-        <span className="badge is-empty" title="No file changes yet">
-          empty
-        </span>
-      )}
+      {isEmptyHere && <span className="badge is-empty">empty</span>}
       {commit.hasConflict && <span className="badge conflict">conflict</span>}
       {commit.isDivergent && <span className="badge divergent">divergent</span>}
       {commit.isHidden && <span className="badge hidden">hidden</span>}
@@ -91,11 +75,6 @@ export function RefBadges({ refs, limit, ...context }: RefBadgesProps) {
   )
 }
 
-function refTitle(ref: Ref): string {
-  const note = refNote(ref)
-  return note ? `${ref.label} (${note})` : ref.label
-}
-
 function RefBadge({
   gitRef: ref,
   commit,
@@ -107,10 +86,10 @@ function RefBadge({
   switch (ref.kind) {
     case 'local': {
       const { name, synced, conflict } = ref.bookmark
+      const note = refNote(ref)
       return (
         <span
           className={`badge bookmark${synced ? '' : ' unsynced'}${conflict ? ' conflict' : ''}`}
-          title={refTitle(ref)}
           draggable
           onDragStart={onBookmarkDrag(name)}
           data-vscode-context={vscodeContext({
@@ -126,8 +105,14 @@ function RefBadge({
         >
           <i className="codicon codicon-bookmark" />
           {label}
-          {!synced && !conflict && <span className="badge-mark">*</span>}
-          {conflict && <span className="badge-mark">??</span>}
+          {note && (
+            <>
+              <span className="badge-mark" aria-hidden="true">
+                {conflict ? '??' : '*'}
+              </span>
+              <span className="sr-only">{note}</span>
+            </>
+          )}
         </span>
       )
     }
@@ -135,7 +120,6 @@ function RefBadge({
       return (
         <span
           className="badge bookmark remote"
-          title={refTitle(ref)}
           data-vscode-context={vscodeContext({
             webviewSection: 'ukemi.bookmark',
             repoId,
@@ -152,7 +136,7 @@ function RefBadge({
       )
     case 'tag':
       return (
-        <span className="badge tag" title={`tag ${ref.label}`}>
+        <span className="badge tag">
           <i className="codicon codicon-tag" />
           {label}
         </span>
@@ -161,7 +145,6 @@ function RefBadge({
       return (
         <span
           className="badge workspace"
-          title={`workspace ${ref.name}`}
           data-vscode-context={vscodeContext({
             webviewSection: 'ukemi.workspace',
             repoId,
@@ -214,15 +197,6 @@ export function RefRow({ ciOnlyMine, refreshError, trunkCi, ...refProps }: RefRo
   )
 }
 
-const CI_LABEL: Record<CiState, string> = {
-  success: 'passed',
-  failure: 'failed',
-  pending: 'running',
-  manual: 'waiting',
-  skipped: 'skipped',
-  none: 'no CI',
-}
-
 function TrunkCiBadge({
   trunkCi,
   trunkName,
@@ -271,15 +245,9 @@ function RequestBadge({
   refreshError: string | undefined
 }) {
   const details = showCi(request, ciOnlyMine)
-  const staleNote = refreshError ? `\n${staleRequestsNote(refreshError)}` : ''
   const badge = (
     <span
       className={`badge request request-${request.state}${refreshError ? ' stale' : ''}`}
-      title={
-        details
-          ? undefined
-          : `#${request.number} ${request.title} (${REQUEST_LABEL[request.state]})${stackTitle(request)}${staleNote}`
-      }
       data-vscode-context={vscodeContext({
         webviewSection: 'ukemi.request',
         repoId,
@@ -291,11 +259,7 @@ function RequestBadge({
       })}
     >
       <i className="codicon codicon-git-pull-request" />#{request.number}
-      {request.stack && (
-        <span className="request-stack" title={stackTitle(request).trim()}>
-          {stackLabel(request.stack)}
-        </span>
-      )}
+      {request.stack && <span className="request-stack">{stackLabel(request.stack)}</span>}
       <span className="request-state">{REQUEST_LABEL[request.state]}</span>
       {details && <CiStatusIcon state={request.ci} />}
       <button

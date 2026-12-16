@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import type { CiState, RequestState } from '../../../shared/protocol'
+import type { CiState, RequestBadge, RequestState } from '../../../shared/protocol'
+import { isOpenRequest } from '../../../shared/stack'
 
 export const REQUEST_LABEL: Record<RequestState, string> = {
   draft: 'Draft',
@@ -10,11 +11,24 @@ export const REQUEST_LABEL: Record<RequestState, string> = {
   closed: 'Closed',
 }
 
+export const CI_LABEL: Record<CiState, string> = {
+  success: 'passed',
+  failure: 'failed',
+  pending: 'running',
+  manual: 'waiting',
+  skipped: 'skipped',
+  none: 'no CI',
+}
+
 const CI_ICON: Record<Exclude<CiState, 'none' | 'skipped'>, string> = {
   success: 'codicon-pass-filled',
   failure: 'codicon-error',
   pending: 'codicon-clock',
   manual: 'codicon-play',
+}
+
+export function showCi(request: RequestBadge, ciOnlyMine: boolean): boolean {
+  return isOpenRequest(request) && (!ciOnlyMine || request.isMine)
 }
 
 export function CiStatusIcon({ state }: { state: CiState }): ReactNode {

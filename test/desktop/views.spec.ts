@@ -966,3 +966,52 @@ test('renames, reorders and pins repository tabs, and keeps them on the next sta
     await third.app.close()
   }
 })
+
+test('puts bookmarks under the description, or after it with refPlacement inline', async () => {
+  const place = async (settings: Record<string, unknown>) => {
+    const { app, page } = await launch(fixtureRepo(), settings)
+    try {
+      const row = page.locator('.commit', { hasText: 'docs: explain the setup' })
+      const summary = await row.locator('.summary').boundingBox()
+      const badge = await row.locator('.badge.bookmark', { hasText: 'docs-setup' }).boundingBox()
+      if (!summary || !badge) {
+        throw new Error('the row shows no summary or bookmark')
+      }
+      return { summary, badge }
+    } finally {
+      await app.close()
+    }
+  }
+
+  const below = await place({})
+  expect(below.badge.y).toBeGreaterThanOrEqual(below.summary.y + below.summary.height)
+
+  const inline = await place({ refPlacement: 'inline' })
+  expect(inline.badge.y).toBeLessThan(inline.summary.y + inline.summary.height)
+  expect(inline.badge.x).toBeGreaterThan(inline.summary.x)
+})
+
+test('shows one card for the hovered change and closes it on a key', async () => {
+  const { app, page } = await launch(fixtureRepo())
+  try {
+    const row = page.locator('.commit', { hasText: 'docs: explain the setup' })
+    const card = page.locator('.commit-card')
+    await row.locator('.summary').hover()
+    await expect(card).toHaveCount(1)
+    await expect(card).toContainText('docs: explain the setup')
+    await expect(card).toContainText('docs-setup')
+    await expect(card).toContainText('Ukemi Test')
+
+    await page
+      .locator('.commit', { hasText: 'feat: add the cart total' })
+      .locator('.summary')
+      .hover()
+    await expect(card).toHaveCount(1)
+    await expect(card).toContainText('feat: add the cart total')
+
+    await page.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})

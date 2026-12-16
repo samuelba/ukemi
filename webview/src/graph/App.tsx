@@ -22,6 +22,7 @@ import { useHostMessages, useIsNarrowerThan } from '../shared/hooks'
 import { receivedState } from '../shared/receivedState'
 import { postMessage } from '../shared/hostApi'
 import { canSquashIntoParent } from './canSquashIntoParent'
+import { CommitHover } from './CommitHover'
 import { CommitRow } from './CommitRow'
 import { insertGaps } from './dropCommit'
 import { DescribeDialog, type SuggestionReply } from './DescribeDialog'
@@ -624,6 +625,11 @@ export function App() {
             busy={state.busy}
           />
         )}
+        <CommitHover
+          commitsById={commitsById}
+          settings={state.settings}
+          refreshError={graph?.forge?.refreshError}
+        />
         {describing && (
           <DescribeDialog
             key={describing.commitId}
