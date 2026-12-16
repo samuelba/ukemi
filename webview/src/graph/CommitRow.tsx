@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useSyncExternalStore, type DragEvent } from 're
 import type { PreviewDrop } from '../../../shared/dropPreview'
 import { parseFileDrag } from '../../../shared/fileUri'
 import type { CommitCi, CommitView, ViewSettings } from '../../../shared/protocol'
-import { splitId, title } from '../shared/format'
+import { splitId } from '../shared/format'
 import { isDesktop, postMessage, vscodeContext } from '../shared/hostApi'
 import { BOOKMARK_MIME, RefBadges, RefRow, StateBadges } from './Badges'
 import {
@@ -22,6 +22,7 @@ import { GraphCell } from './GraphCell'
 import { listRefs, type RefLayout } from './refPlacement'
 import { RelativeTime } from './RelativeTime'
 import { statusWords } from './rowStatus'
+import { Summary } from './Summary'
 import { treeKeyAction } from './treeKeys'
 
 export const COMMIT_MIME = 'application/x-ukemi-commit'
@@ -140,7 +141,6 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
     kind ? dropMarker.show(commit.commitId, kind) : dropMarker.hide(commit.commitId)
   const copyModifier = useCopyModifier()
   const change = splitId(commit.changeId, commit.changePrefix, settings.changeIdLength)
-  const summary = title(commit.description)
   const listed = Array.isArray(props.files) ? props.files : []
   const fileCount = commit.isWorkingCopy ? listed.length : null
   const totals = commit.isWorkingCopy && settings.showLineStats ? lineTotals(listed) : null
@@ -416,13 +416,12 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
             )}
           </span>
           <StateBadges commit={commit} />
-          <span
+          <Summary
             id={`${nameId}-summary`}
-            className={`summary${summary ? '' : ' muted'}`}
-            title={commit.description || undefined}
-          >
-            {summary || placeholder}
-          </span>
+            description={commit.description}
+            placeholder={placeholder}
+            tooltip={commit.description || undefined}
+          />
           {statusText && (
             <span id={`${nameId}-status`} className="sr-only">
               {statusText}

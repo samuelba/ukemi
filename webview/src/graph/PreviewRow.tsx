@@ -1,9 +1,10 @@
 import type { PreviewNode } from '../../../shared/dropPreview'
 import type { GraphRow } from '../../../shared/graphLayout'
 import type { CommitView } from '../../../shared/protocol'
-import { splitId, title } from '../shared/format'
+import { splitId } from '../shared/format'
 import { GraphCell } from './GraphCell'
 import type { RefLayout } from './refPlacement'
+import { Summary } from './Summary'
 
 interface PreviewRowProps {
   node: PreviewNode
@@ -53,7 +54,6 @@ export function PreviewRow({
 }: PreviewRowProps) {
   const shown = shownCommit(node, commit, row)
   const change = splitId(commit.changeId, commit.changePrefix, changeIdLength)
-  const summary = title(commit.description)
   const hasRefs = shown.localBookmarks.length > 0
   const bookmarks = shown.localBookmarks.slice(0, refLayout.limit).map((bookmark) => (
     <span key={bookmark.name} className="badge bookmark">
@@ -82,9 +82,7 @@ export function PreviewRow({
               <span className="id-rest">{change.rest}</span>
             </span>
           )}
-          <span className={`summary${summary ? '' : ' muted'}`}>
-            {summary || placeholder(shown)}
-          </span>
+          <Summary description={commit.description} placeholder={placeholder(shown)} />
           {hasRefs && !refLayout.isBelow && <span className="badges refs">{bookmarks}</span>}
         </div>
         {hasRefs && refLayout.isBelow && <div className="ref-row">{bookmarks}</div>}

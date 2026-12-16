@@ -506,6 +506,28 @@
   text-overflow: ellipsis;
 }
 
+.summary.is-scoped {
+  display: flex;
+}
+
+.summary-type {
+  flex: none;
+}
+
+.summary-scope,
+.summary-subject {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Takes nearly all of the shrinking, down to a few letters. Then the subject is cut. */
+.summary-scope {
+  flex-shrink: 9999;
+  min-width: 5ch;
+}
+
 .is-immutable .summary,
 .is-other .summary {
   color: var(--vscode-descriptionForeground);
