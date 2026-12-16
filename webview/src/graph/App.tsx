@@ -18,10 +18,11 @@ import type {
   WebviewMessage,
 } from '../../../shared/protocol'
 import { title } from '../shared/format'
-import { useHostMessages } from '../shared/hooks'
+import { useHostMessages, useIsNarrowerThan } from '../shared/hooks'
 import { receivedState } from '../shared/receivedState'
 import { postMessage } from '../shared/hostApi'
 import { canSquashIntoParent } from './canSquashIntoParent'
+import { CommitHover } from './CommitHover'
 import { CommitRow } from './CommitRow'
 import { insertGaps } from './dropCommit'
 import { DescribeDialog, type SuggestionReply } from './DescribeDialog'
@@ -47,6 +48,7 @@ import {
   type PendingDrop,
 } from './pendingDrop'
 import { PreviewRow } from './PreviewRow'
+import { NARROW_TEXT_PX, refLayout } from './refPlacement'
 import { revealStep, type PendingReveal } from './reveal'
 import { RevsetBar, type RevsetReply } from './RevsetBar'
 import { selectedRow, type Selection } from './selection'
@@ -211,6 +213,8 @@ export function App() {
       : (graph?.commits ?? []).map((commit) => commit.row)
     return rows.reduce((widest, row) => Math.max(widest, row.width), 1)
   }, [graph, preview])
+
+  const [appRef, isNarrow] = useIsNarrowerThan(NARROW_TEXT_PX + lanes * LANE_WIDTH)
 
   const commitsById = useMemo(
     () => new Map((graph?.commits ?? []).map((commit) => [commit.commitId, commit])),
@@ -438,6 +442,8 @@ export function App() {
     return <EmptyState status="loading" repos={[]} activeRepoId={null} error={null} busy={null} />
   }
 
+  const layout = refLayout(state.settings.refPlacement, isNarrow)
+
   const filesFor = (commit: CommitView) =>
     commit.isWorkingCopy ? graph?.workingCopyFiles : files.get(fileKey(repoId, commit.commitId))
 
@@ -489,6 +495,7 @@ export function App() {
           row={row}
           lanes={lanes}
           changeIdLength={state.settings.changeIdLength}
+          refLayout={layout}
         />
       )
       return node.id === result.anchorId ? [shown, previewBar] : [shown]
@@ -498,7 +505,7 @@ export function App() {
   return (
     <FileIconThemeContext.Provider value={fileIcons ?? bundledIcons}>
       <FileIconFonts theme={fileIcons} />
-      <div className="app">
+      <div className="app" ref={appRef}>
         <Toolbar
           repos={state.repos}
           activeRepoId={state.activeRepoId}
@@ -587,6 +594,7 @@ export function App() {
                   requestRefreshError={graph.forge?.refreshError}
                   trunkCi={commit.isTrunk ? graph.forge?.trunkCi : undefined}
                   settings={state.settings}
+                  refLayout={layout}
                   onToggle={toggle}
                   onRetryFiles={retryFiles}
                   onSelect={selectCommit}
@@ -617,6 +625,11 @@ export function App() {
             busy={state.busy}
           />
         )}
+        <CommitHover
+          commitsById={commitsById}
+          settings={state.settings}
+          refreshError={graph?.forge?.refreshError}
+        />
         {describing && (
           <DescribeDialog
             key={describing.commitId}

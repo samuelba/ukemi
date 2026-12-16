@@ -1,18 +1,12 @@
 import type { DragEvent } from 'react'
-import type { CiState, CommitCi, CommitView, RequestBadge } from '../../../shared/protocol'
-import { staleRequestsNote } from '../../../shared/forgeStale'
-import { stackLabel } from '../../../shared/stack'
+import type { CommitCi, CommitView, RequestBadge } from '../../../shared/protocol'
 import { isDesktop, postMessage, vscodeContext } from '../shared/hostApi'
+import { RefFace, refClass, RequestFace, requestClass } from './badgeFaces'
+import { visibleRefs, type Ref } from './refPlacement'
 import { RequestHover, TrunkCiHover } from './RequestHover'
-import { CiStatusIcon, REQUEST_LABEL } from './requestMeta'
+import { CI_LABEL, CiStatusIcon, showCi } from './requestMeta'
 
 export const BOOKMARK_MIME = 'application/x-ukemi-bookmark'
-
-function stackTitle(request: RequestBadge): string {
-  return request.stack
-    ? ` — request ${request.stack.position} of ${request.stack.size} in the stack`
-    : ''
-}
 
 function openExternal(url: string): void {
   postMessage({ type: 'openUrl', url })
@@ -29,20 +23,6 @@ function HereIcon() {
   )
 }
 
-function showCi(request: RequestBadge, ciOnlyMine: boolean): boolean {
-  const isOpen = request.state !== 'merged' && request.state !== 'closed'
-  return isOpen && (!ciOnlyMine || request.isMine)
-}
-
-interface BadgesProps {
-  commit: CommitView
-  repoId: string
-  hasForge: boolean
-  trunkName: string | null
-  ciOnlyMine: boolean
-  showGitTags: boolean
-}
-
 function onBookmarkDrag(name: string) {
   return (event: DragEvent) => {
     event.stopPropagation()
@@ -51,94 +31,22 @@ function onBookmarkDrag(name: string) {
   }
 }
 
-export function Badges({ commit, repoId, hasForge, trunkName, showGitTags }: BadgesProps) {
-  const localNames = new Set(commit.localBookmarks.map((b) => b.name))
-  const remoteOnly = commit.remoteBookmarks.filter((b) => !localNames.has(b.name))
-  const showWorkspaces =
-    commit.workingCopies.length > 0 && !(commit.isWorkingCopy && commit.workingCopies.length === 1)
-
+// The states of a change. They stay next to its id, wherever the refs go.
+export function StateBadges({ commit }: { commit: CommitView }) {
+  const isEmptyHere = commit.isWorkingCopy && commit.isEmpty
+  if (!commit.isWorkingCopy && !commit.hasConflict && !commit.isDivergent && !commit.isHidden) {
+    return null
+  }
   return (
     <span className="badges">
       {commit.isWorkingCopy && (
         // The app's graph has room for the words; the extension's sidebar keeps the bare icon.
-        <span className={`badge here${isDesktop ? ' labeled' : ''}`} title="you are here">
+        <span className={`badge here${isDesktop ? ' labeled' : ''}`}>
           <HereIcon />
-          {isDesktop && 'you are here'}
+          {isDesktop ? 'you are here' : <span className="sr-only">you are here</span>}
         </span>
       )}
-      {commit.isWorkingCopy && commit.isEmpty && (
-        <span className="badge is-empty" title="No file changes yet">
-          empty
-        </span>
-      )}
-      {commit.localBookmarks.map((b) => (
-        <span
-          key={`l-${b.name}`}
-          className={`badge bookmark${b.synced ? '' : ' unsynced'}${b.conflict ? ' conflict' : ''}`}
-          title={
-            b.conflict ? `${b.name} (conflicted)` : b.synced ? b.name : `${b.name} (not pushed)`
-          }
-          draggable
-          onDragStart={onBookmarkDrag(b.name)}
-          data-vscode-context={vscodeContext({
-            webviewSection: 'ukemi.bookmark',
-            repoId,
-            commitId: commit.commitId,
-            bookmark: b.name,
-            isSynced: b.synced,
-            isTrunk: commit.isTrunk,
-            isTrunkBookmark: b.name === trunkName,
-            hasForge,
-          })}
-        >
-          <i className="codicon codicon-bookmark" />
-          {b.name}
-          {b.conflict ? '??' : b.synced ? '' : '*'}
-        </span>
-      ))}
-      {remoteOnly.map((b) => (
-        <span
-          key={`r-${b.name}@${b.remote}`}
-          className="badge bookmark remote"
-          title={`${b.name}@${b.remote}${b.tracked ? '' : ' (not tracked)'}`}
-          data-vscode-context={vscodeContext({
-            webviewSection: 'ukemi.bookmark',
-            repoId,
-            commitId: commit.commitId,
-            bookmark: b.name,
-            remote: b.remote,
-            isRemoteOnly: true,
-            isTracked: b.tracked,
-          })}
-        >
-          <i className="codicon codicon-cloud" />
-          {b.name}@{b.remote}
-        </span>
-      ))}
-      {showGitTags &&
-        commit.tags.map((tag) => (
-          <span key={`t-${tag}`} className="badge tag" title={`tag ${tag}`}>
-            <i className="codicon codicon-tag" />
-            {tag}
-          </span>
-        ))}
-      {showWorkspaces &&
-        commit.workingCopies.map((name) => (
-          <span
-            key={`w-${name}`}
-            className="badge workspace"
-            title={`workspace ${name}`}
-            data-vscode-context={vscodeContext({
-              webviewSection: 'ukemi.workspace',
-              repoId,
-              workspace: name,
-              isDefault: name === 'default',
-            })}
-          >
-            <i className="codicon codicon-folder" />
-            {name}@
-          </span>
-        ))}
+      {isEmptyHere && <span className="badge is-empty">empty</span>}
       {commit.hasConflict && <span className="badge conflict">conflict</span>}
       {commit.isDivergent && <span className="badge divergent">divergent</span>}
       {commit.isHidden && <span className="badge hidden">hidden</span>}
@@ -146,27 +54,111 @@ export function Badges({ commit, repoId, hasForge, trunkName, showGitTags }: Bad
   )
 }
 
-interface RequestRowProps extends BadgesProps {
-  refreshError: string | undefined
-  // Set on the trunk row only, when the trunk's CI is shown.
-  trunkCi?: CommitCi
+interface RefBadgesProps {
+  commit: CommitView
+  refs: readonly Ref[]
+  limit: number
+  repoId: string
+  hasForge: boolean
   trunkName: string | null
 }
 
-export function RequestRow({
+export function RefBadges({ refs, limit, ...context }: RefBadgesProps) {
+  const { shown, hiddenCount } = visibleRefs(refs, limit)
+  return (
+    <>
+      {shown.map((ref) => (
+        <RefBadge key={`${ref.kind}-${ref.label}`} gitRef={ref} {...context} />
+      ))}
+      {hiddenCount > 0 && <span className="badge more">+{hiddenCount}</span>}
+    </>
+  )
+}
+
+function RefBadge({
+  gitRef: ref,
   commit,
   repoId,
-  ciOnlyMine,
-  refreshError,
-  trunkCi,
+  hasForge,
   trunkName,
-}: RequestRowProps) {
+}: Omit<RefBadgesProps, 'refs' | 'limit'> & { gitRef: Ref }) {
+  const face = <RefFace gitRef={ref} />
+  switch (ref.kind) {
+    case 'local': {
+      const { name, synced } = ref.bookmark
+      return (
+        <span
+          className={refClass(ref)}
+          draggable
+          onDragStart={onBookmarkDrag(name)}
+          data-vscode-context={vscodeContext({
+            webviewSection: 'ukemi.bookmark',
+            repoId,
+            commitId: commit.commitId,
+            bookmark: name,
+            isSynced: synced,
+            isTrunk: commit.isTrunk,
+            isTrunkBookmark: name === trunkName,
+            hasForge,
+          })}
+        >
+          {face}
+        </span>
+      )
+    }
+    case 'remote':
+      return (
+        <span
+          className={refClass(ref)}
+          data-vscode-context={vscodeContext({
+            webviewSection: 'ukemi.bookmark',
+            repoId,
+            commitId: commit.commitId,
+            bookmark: ref.bookmark.name,
+            remote: ref.bookmark.remote,
+            isRemoteOnly: true,
+            isTracked: ref.bookmark.tracked,
+          })}
+        >
+          {face}
+        </span>
+      )
+    case 'tag':
+      return <span className={refClass(ref)}>{face}</span>
+    case 'workspace':
+      return (
+        <span
+          className={refClass(ref)}
+          data-vscode-context={vscodeContext({
+            webviewSection: 'ukemi.workspace',
+            repoId,
+            workspace: ref.name,
+            isDefault: ref.name === 'default',
+          })}
+        >
+          {face}
+        </span>
+      )
+  }
+}
+
+interface RefRowProps extends RefBadgesProps {
+  ciOnlyMine: boolean
+  refreshError: string | undefined
+  // Set on the trunk row only, when the trunk's CI is shown.
+  trunkCi?: CommitCi
+}
+
+// The second line of a row: the refs, unless they are inline, then the trunk's CI and the requests.
+export function RefRow({ ciOnlyMine, refreshError, trunkCi, ...refProps }: RefRowProps) {
+  const { commit, refs, repoId, trunkName } = refProps
   const ownCi = trunkCi && commit.isTrunk && trunkCi.commitId === commit.commitId ? trunkCi : null
-  if (commit.requests.length === 0 && !ownCi) {
+  if (refs.length === 0 && commit.requests.length === 0 && !ownCi) {
     return null
   }
   return (
-    <div className="request-row">
+    <div className="ref-row">
+      <RefBadges {...refProps} />
       {ownCi && (
         <TrunkCiBadge
           trunkCi={ownCi}
@@ -186,15 +178,6 @@ export function RequestRow({
       ))}
     </div>
   )
-}
-
-const CI_LABEL: Record<CiState, string> = {
-  success: 'passed',
-  failure: 'failed',
-  pending: 'running',
-  manual: 'waiting',
-  skipped: 'skipped',
-  none: 'no CI',
 }
 
 function TrunkCiBadge({
@@ -244,16 +227,9 @@ function RequestBadge({
   ciOnlyMine: boolean
   refreshError: string | undefined
 }) {
-  const details = showCi(request, ciOnlyMine)
-  const staleNote = refreshError ? `\n${staleRequestsNote(refreshError)}` : ''
   const badge = (
     <span
-      className={`badge request request-${request.state}${refreshError ? ' stale' : ''}`}
-      title={
-        details
-          ? undefined
-          : `#${request.number} ${request.title} (${REQUEST_LABEL[request.state]})${stackTitle(request)}${staleNote}`
-      }
+      className={requestClass(request, refreshError !== undefined)}
       data-vscode-context={vscodeContext({
         webviewSection: 'ukemi.request',
         repoId,
@@ -264,14 +240,7 @@ function RequestBadge({
         isStacked: request.stack !== undefined,
       })}
     >
-      <i className="codicon codicon-git-pull-request" />#{request.number}
-      {request.stack && (
-        <span className="request-stack" title={stackTitle(request).trim()}>
-          {stackLabel(request.stack)}
-        </span>
-      )}
-      <span className="request-state">{REQUEST_LABEL[request.state]}</span>
-      {details && <CiStatusIcon state={request.ci} />}
+      <RequestFace request={request} ciOnlyMine={ciOnlyMine} />
       <button
         type="button"
         className="request-link"
@@ -285,7 +254,7 @@ function RequestBadge({
       </button>
     </span>
   )
-  if (!details) {
+  if (!showCi(request, ciOnlyMine)) {
     return badge
   }
   return (

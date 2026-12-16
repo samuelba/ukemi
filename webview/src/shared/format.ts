@@ -4,6 +4,7 @@ export {
   shortId,
   splitId,
   splitPath,
+  splitScope,
   title,
   type IdParts,
   type PathParts,

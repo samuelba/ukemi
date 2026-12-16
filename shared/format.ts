@@ -75,3 +75,19 @@ export function splitPath(path: string): PathParts {
 export function title(description: string): string {
   return description.split('\n')[0]?.trim() ?? ''
 }
+
+export interface ScopeParts {
+  before: string
+  scope: string
+  after: string
+}
+
+const SCOPED_TITLE = /^(\w+\()([^()]+)(\)!?: .+)$/
+// A shorter scope has nothing to gain from being cut.
+const MIN_CUT_SCOPE = 6
+
+// Splits `feat(scope): subject` around the scope, so a narrow row can shorten the scope first.
+export function splitScope(text: string): ScopeParts | null {
+  const [, before, scope, after] = SCOPED_TITLE.exec(text) ?? []
+  return before && after && scope && scope.length >= MIN_CUT_SCOPE ? { before, scope, after } : null
+}

@@ -30,6 +30,29 @@ export function useHostListener<T>(onMessage: (message: T) => void): void {
   }, [])
 }
 
+// Whether an element is narrower than `limit`. Only a change of the answer renders again, not
+// every step of a resize.
+export function useIsNarrowerThan(
+  limit: number,
+): [ref: (node: HTMLElement | null) => void, isNarrow: boolean] {
+  const [isNarrow, setIsNarrow] = useState(true)
+  const ref = useCallback(
+    (node: HTMLElement | null) => {
+      if (!node) {
+        return
+      }
+      // Measured at once too, so the first paint already has the right answer.
+      const measure = () => setIsNarrow(node.offsetWidth < limit)
+      measure()
+      const observer = new ResizeObserver(measure)
+      observer.observe(node)
+      return () => observer.disconnect()
+    },
+    [limit],
+  )
+  return [ref, isNarrow]
+}
+
 // Tracks an element's height, for a sticky header that later content must clear.
 export function useElementHeight(): [ref: (node: HTMLElement | null) => void, height: number] {
   const [height, setHeight] = useState(0)

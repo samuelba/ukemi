@@ -205,6 +205,7 @@ Select the gear in the title bar of the Ukemi view to open the Ukemi settings.
 | `ukemi.showFullPaths`                | Show full file paths in the graph. Default: off.                                                   |
 | `ukemi.showLineStats`                | Show added and removed line counts. This reads those file contents on each refresh. Default: off.  |
 | `ukemi.showGitTags`                  | Show git tags on changes. Default: on.                                                             |
+| `ukemi.refPlacement`                 | Put bookmark and tag badges `below` the description, `inline` after it, or `auto` by width.        |
 | `ukemi.previewDrops`                 | Preview the graph a dragged change produces, with **Apply** and **Cancel**. Default: on.           |
 | `ukemi.changedFilesView`             | Show changed files as a `list` or a `tree`.                                                        |
 | `ukemi.reviewFilesView`              | Show the files of the request under review as a `list` or a `tree`.                                |

@@ -4,6 +4,7 @@ import {
   relativeTime,
   splitId,
   splitPath,
+  splitScope,
   title,
 } from '../../webview/src/shared/format'
 
@@ -61,5 +62,24 @@ describe('formatDuration', () => {
     [3_840_000, '1h 04m'],
   ])('formats %d ms as %s', (ms, expected) => {
     expect(formatDuration(ms)).toBe(expected)
+  })
+})
+
+describe('splitScope', () => {
+  test.each([
+    ['feat(inspection): add it', { before: 'feat(', scope: 'inspection', after: '): add it' }],
+    ['fix(api/client)!: drop it', { before: 'fix(', scope: 'api/client', after: ')!: drop it' }],
+  ])('splits %s around its scope', (text, expected) => {
+    expect(splitScope(text)).toEqual(expected)
+  })
+
+  test.each([
+    ['no scope', 'feat: add it'],
+    ['a scope too short to shorten', 'feat(graph): add it'],
+    ['plain text', "Merge branch 'release' (again): now"],
+    ['no subject', 'feat(inspection)'],
+    ['an empty description', ''],
+  ])('leaves %s alone', (_case, text) => {
+    expect(splitScope(text)).toBeNull()
   })
 })

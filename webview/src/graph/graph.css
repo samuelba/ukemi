@@ -506,6 +506,28 @@
   text-overflow: ellipsis;
 }
 
+.summary.is-scoped {
+  display: flex;
+}
+
+.summary-type {
+  flex: none;
+}
+
+.summary-scope,
+.summary-subject {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Takes nearly all of the shrinking, down to a few letters. Then the subject is cut. */
+.summary-scope {
+  flex-shrink: 9999;
+  min-width: 5ch;
+}
+
 .is-immutable .summary,
 .is-other .summary {
   color: var(--vscode-descriptionForeground);
@@ -557,6 +579,11 @@
   display: none;
 }
 
+/* Inline refs stay put under the pointer: the actions open to their left and the time stays. */
+.commit-head.has-refs:hover .time {
+  display: inline;
+}
+
 .badges {
   display: inline-flex;
   flex: 0 1 auto;
@@ -564,6 +591,16 @@
   gap: 4px;
   min-width: 0;
   overflow: hidden;
+}
+
+.badges.refs {
+  max-width: 40%;
+}
+
+.badges.refs .badge:not(.more) {
+  flex: 0 1 auto;
+  min-width: 3.5em;
+  max-width: 100%;
 }
 
 .badge {
@@ -578,7 +615,22 @@
   overflow: hidden;
   font-size: 0.85em;
   line-height: 16px;
+  white-space: nowrap;
+}
+
+.badge-label {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.badge-mark,
+.badge .codicon {
+  flex: none;
+}
+
+.badge.more {
+  color: var(--vscode-descriptionForeground);
 }
 
 .badge .codicon {
@@ -711,11 +763,15 @@
   font-size: 0.85em;
 }
 
-.request-row {
+.ref-row {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding: 0 0 2px;
+  padding: 0 0 3px;
+}
+
+.ref-row .badge {
+  max-width: 100%;
 }
 
 .request-hover {
@@ -731,6 +787,81 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
+}
+
+/* Ignores the pointer, so it never blocks the way to the rows it covers. */
+.commit-card {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 16px));
+  overflow: hidden;
+  padding: 8px 10px;
+  border: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-widget-border));
+  border-radius: var(--ukemi-radius);
+  background: var(--vscode-editorHoverWidget-background, var(--vscode-editor-background));
+  color: var(--vscode-editorHoverWidget-foreground, inherit);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.36);
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.commit-card > * {
+  flex: none;
+}
+
+.commit-card-subject {
+  font-weight: 600;
+}
+
+/* When the card does not fit, the body is cut rather than the facts under it. */
+.commit-card > .commit-card-body {
+  display: -webkit-box;
+  flex-shrink: 1;
+  min-height: 0;
+  margin-top: 4px;
+  overflow: hidden;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+}
+
+.commit-card-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 3px 10px;
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--vscode-editorHoverWidget-border, var(--vscode-widget-border));
+}
+
+.commit-card-facts dt,
+.commit-card-note {
+  color: var(--vscode-descriptionForeground);
+}
+
+.commit-card-facts dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.commit-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+
+/* The card is where a long name can be read in full, so its badges wrap. */
+.commit-card .badge {
+  max-width: 100%;
+  white-space: normal;
+  vertical-align: middle;
+}
+
+.commit-card-id {
+  font-family: var(--vscode-editor-font-family);
 }
 
 .request-popover {

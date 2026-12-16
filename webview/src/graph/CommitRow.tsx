@@ -2,9 +2,9 @@ import { memo, useEffect, useId, useSyncExternalStore, type DragEvent } from 're
 import type { PreviewDrop } from '../../../shared/dropPreview'
 import { parseFileDrag } from '../../../shared/fileUri'
 import type { CommitCi, CommitView, ViewSettings } from '../../../shared/protocol'
-import { splitId, title } from '../shared/format'
+import { splitId } from '../shared/format'
 import { isDesktop, postMessage, vscodeContext } from '../shared/hostApi'
-import { BOOKMARK_MIME, Badges, RequestRow } from './Badges'
+import { BOOKMARK_MIME, RefBadges, RefRow, StateBadges } from './Badges'
 import {
   dropCommitAction,
   fileDropAction,
@@ -19,8 +19,10 @@ import { FileList, FILE_LOCKED_MIME, FILE_MIME } from './FileList'
 import type { FileLoad } from './fileLoads'
 import { LineStats, lineTotals } from './LineStats'
 import { GraphCell } from './GraphCell'
+import { listRefs, type RefLayout } from './refPlacement'
 import { RelativeTime } from './RelativeTime'
 import { statusWords } from './rowStatus'
+import { Summary } from './Summary'
 import { treeKeyAction } from './treeKeys'
 
 export const COMMIT_MIME = 'application/x-ukemi-commit'
@@ -49,6 +51,7 @@ interface CommitRowProps {
   // The trunk's CI, passed to the trunk row only.
   trunkCi?: CommitCi
   settings: ViewSettings
+  refLayout: RefLayout
   onToggle: (commit: CommitView) => void
   onRetryFiles: (commit: CommitView) => void
   onSelect: (commitId: string) => void
@@ -138,7 +141,6 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
     kind ? dropMarker.show(commit.commitId, kind) : dropMarker.hide(commit.commitId)
   const copyModifier = useCopyModifier()
   const change = splitId(commit.changeId, commit.changePrefix, settings.changeIdLength)
-  const summary = title(commit.description)
   const listed = Array.isArray(props.files) ? props.files : []
   const fileCount = commit.isWorkingCopy ? listed.length : null
   const totals = commit.isWorkingCopy && settings.showLineStats ? lineTotals(listed) : null
@@ -253,6 +255,60 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
     }
   }
 
+  const refs = listRefs(commit, settings.showGitTags)
+  const refProps = {
+    commit,
+    refs,
+    limit: props.refLayout.limit,
+    repoId,
+    hasForge: props.hasForge,
+    trunkName: props.trunkName,
+  }
+  const hasInlineRefs = !props.refLayout.isBelow && refs.length > 0
+
+  const time = (
+    <span className="time">
+      <RelativeTime timestamp={commit.committer.timestamp} />
+    </span>
+  )
+  const actions = (
+    <span className="actions">
+      {!commit.isWorkingCopy && !commit.isImmutable && (
+        <RowAction
+          title="Edit this change"
+          icon="edit"
+          onClick={() => runCommand('ukemi.commit.edit', repoId, commit.commitId)}
+        />
+      )}
+      {!commit.isImmutable && (
+        <RowAction
+          title="Describe"
+          icon="comment-discussion-quote"
+          onClick={() => props.onDescribe(commit)}
+        />
+      )}
+      {props.canSquash && (
+        <RowAction
+          title="Squash into parent"
+          icon="fold-down"
+          onClick={() => runCommand('ukemi.commit.squash', repoId, commit.commitId)}
+        />
+      )}
+      {commit.isBehindTrunk && (
+        <RowAction
+          title={`Rebase stack onto ${props.trunkName ?? 'trunk'}`}
+          icon="git-pull-request"
+          onClick={() => runCommand('ukemi.commit.rebaseStackTrunk', repoId, commit.commitId)}
+        />
+      )}
+      <RowAction
+        title="New change on top"
+        icon="add"
+        onClick={() => runCommand('ukemi.commit.new', repoId, commit.commitId)}
+      />
+    </span>
+  )
+
   const classes = [
     'commit',
     commit.isWorkingCopy && 'is-wc',
@@ -347,11 +403,10 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
     >
       <GraphCell commit={commit} lanes={props.lanes} />
       <div className="commit-body">
-        <div className="commit-head">
+        <div className={`commit-head${hasInlineRefs ? ' has-refs' : ''}`}>
           <span
             id={`${nameId}-change`}
             className={`change-id${commit.isDivergent ? ' divergent' : ''}`}
-            title={commit.changeId}
           >
             <span className="id-prefix">{change.prefix}</span>
             <span className="id-rest">{change.rest}</span>
@@ -359,21 +414,12 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
               <span className="id-offset">/{commit.changeOffset}</span>
             )}
           </span>
-          <Badges
-            commit={commit}
-            repoId={repoId}
-            hasForge={props.hasForge}
-            trunkName={props.trunkName}
-            ciOnlyMine={settings.ciOnlyMine}
-            showGitTags={settings.showGitTags}
-          />
-          <span
+          <StateBadges commit={commit} />
+          <Summary
             id={`${nameId}-summary`}
-            className={`summary${summary ? '' : ' muted'}`}
-            title={commit.description || undefined}
-          >
-            {summary || placeholder}
-          </span>
+            description={commit.description}
+            placeholder={placeholder}
+          />
           {statusText && (
             <span id={`${nameId}-status`} className="sr-only">
               {statusText}
@@ -381,54 +427,27 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
           )}
           {fileCount !== null && fileCount > 0 && <span className="file-count">{fileCount}</span>}
           {totals && <LineStats added={totals.added} removed={totals.removed} />}
-          <span className="time" title={`${commit.author.name} · ${commit.committer.timestamp}`}>
-            <RelativeTime timestamp={commit.committer.timestamp} />
-          </span>
-          <span className="actions">
-            {!commit.isWorkingCopy && !commit.isImmutable && (
-              <RowAction
-                title="Edit this change"
-                icon="edit"
-                onClick={() => runCommand('ukemi.commit.edit', repoId, commit.commitId)}
-              />
-            )}
-            {!commit.isImmutable && (
-              <RowAction
-                title="Describe"
-                icon="comment-discussion-quote"
-                onClick={() => props.onDescribe(commit)}
-              />
-            )}
-            {props.canSquash && (
-              <RowAction
-                title="Squash into parent"
-                icon="fold-down"
-                onClick={() => runCommand('ukemi.commit.squash', repoId, commit.commitId)}
-              />
-            )}
-            {commit.isBehindTrunk && (
-              <RowAction
-                title={`Rebase stack onto ${props.trunkName ?? 'trunk'}`}
-                icon="git-pull-request"
-                onClick={() => runCommand('ukemi.commit.rebaseStackTrunk', repoId, commit.commitId)}
-              />
-            )}
-            <RowAction
-              title="New change on top"
-              icon="add"
-              onClick={() => runCommand('ukemi.commit.new', repoId, commit.commitId)}
-            />
-          </span>
+          {hasInlineRefs ? (
+            <>
+              {actions}
+              <span className="badges refs">
+                <RefBadges {...refProps} />
+              </span>
+              {time}
+            </>
+          ) : (
+            <>
+              {time}
+              {actions}
+            </>
+          )}
         </div>
-        <RequestRow
-          commit={commit}
-          repoId={repoId}
-          hasForge={props.hasForge}
+        <RefRow
+          {...refProps}
+          refs={props.refLayout.isBelow ? refs : []}
           ciOnlyMine={settings.ciOnlyMine}
-          showGitTags={settings.showGitTags}
           refreshError={props.requestRefreshError}
           trunkCi={props.trunkCi}
-          trunkName={props.trunkName}
         />
         {isExpanded && canExpand && (
           <FileList
