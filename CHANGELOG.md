@@ -5,8 +5,7 @@
 
 ### Bug Fixes
 
-* hide closed requests, and finished ones on the trunk ([6fe1a31](https://github.com/samuelba/ukemi/commit/6fe1a31757a2b4cdee08375e9455421131666bad))
-* hide closed requests, and finished ones on the trunk ([154dfca](https://github.com/samuelba/ukemi/commit/154dfca154820d44f80827c89ca73e50ed90778f))
+* hide closed requests, and finished ones on the trunk (@samuelba) ([154dfca](https://github.com/samuelba/ukemi/commit/154dfca154820d44f80827c89ca73e50ed90778f))
 
 ## [0.23.0](https://github.com/samuelba/ukemi/compare/v0.22.0...v0.23.0) (2026-12-16)
 
