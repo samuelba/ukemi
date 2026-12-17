@@ -733,6 +733,36 @@ describe('RepoModel forge state', () => {
     expect(model.graph?.forge?.refreshError).toBeUndefined()
   })
 
+  test('shows no finished requests on the trunk and no closed ones, but keeps them for a sync', async () => {
+    const origin = join(fixture.dir, 'origin.git')
+    execFileSync('git', ['init', '--bare', '-b', 'main', origin])
+    jj(root, 'describe', '-m', 'base')
+    jj(root, 'bookmark', 'set', 'main', '-r', '@')
+    jj(root, 'git', 'remote', 'add', 'origin', origin)
+    jj(root, 'bookmark', 'track', 'main@origin')
+    jj(root, 'git', 'push', '--bookmark', 'main')
+    jj(root, 'new', '-m', 'feature')
+    jj(root, 'bookmark', 'set', 'feature', '-r', '@')
+    await model.refresh()
+    expect(model.graph?.trunkName).toBe('main')
+
+    model.setForge(forge, [
+      { ...request, number: 1, headBranch: 'main', baseBranch: 'release', state: 'closed' },
+      { ...request, number: 2, headBranch: 'main', baseBranch: 'release', state: 'merged' },
+      { ...request, number: 3, state: 'merged' },
+      { ...request, number: 4, state: 'closed' },
+      { ...request, number: 5, headBranch: 'gone', state: 'closed' },
+    ])
+    const shown = () =>
+      model.graph?.commits.flatMap((commit) => commit.requests.map((r) => r.number))
+
+    expect(shown()).toEqual([3])
+    expect(model.graphRequests.map((r) => r.number)).toEqual([1, 2, 3, 4])
+
+    await model.refresh()
+    expect(shown()).toEqual([3])
+  })
+
   test('marks nothing without a forge', async () => {
     await model.refresh()
 

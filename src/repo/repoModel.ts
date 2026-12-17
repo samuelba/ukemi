@@ -12,6 +12,7 @@ import type {
   Workspace,
 } from '../../shared/model'
 import type { CommitView, ForgeState, GraphState, RequestBadge } from '../../shared/protocol'
+import { shownRequests } from '../../shared/shownRequests'
 import { withStackInfo } from '../../shared/stack'
 import { graphFromAncestors, hiddenParents, MAX_ELIDED_LOOKUPS } from '../graph/buildGraph'
 import { ElisionCache } from '../graph/elisionCache'
@@ -133,6 +134,12 @@ export class RepoModel {
     return this.current
   }
 
+  // The requests of every bookmark in the graph, also the merged and closed ones it does not show.
+  get graphRequests(): RequestBadge[] {
+    const commits = this.current?.commits ?? []
+    return this.requests.filter((request) => commits.some((commit) => isHeadOf(request, commit)))
+  }
+
   // Rows come from the graph load, which skips in_trunk (always false); use repo.bookmarkList() when it matters.
   get bookmarks(): readonly ParsedBookmark[] {
     return this.listedBookmarks
@@ -223,7 +230,7 @@ export class RepoModel {
       this.current = {
         ...this.current,
         forge,
-        commits: this.attachRequests(this.current.commits),
+        commits: this.attachRequests(this.current.commits, this.current.trunkName),
       }
       this.emit()
     }
@@ -668,7 +675,7 @@ export class RepoModel {
     )
     return {
       repoId: this.root,
-      commits: this.attachRequests(views),
+      commits: this.attachRequests(views, shared.trunkName),
       workingCopyFiles: shared.workingCopyFiles,
       workspaces: shared.workspaces,
       filter: this.filter,
@@ -741,14 +748,11 @@ export class RepoModel {
     }
   }
 
-  private attachRequests(commits: readonly CommitView[]): CommitView[] {
+  private attachRequests(commits: readonly CommitView[], trunkName: string | null): CommitView[] {
+    const shown = shownRequests(this.requests, trunkName)
     return commits.map((commit) => ({
       ...commit,
-      requests: this.requests.filter(
-        (r) =>
-          commit.localBookmarks.some((b) => b.name === r.headBranch) ||
-          commit.remoteBookmarks.some((b) => b.name === r.headBranch),
-      ),
+      requests: shown.filter((request) => isHeadOf(request, commit)),
     }))
   }
 
@@ -821,6 +825,13 @@ interface SharedGraph {
   tracking: BookmarkTracking[]
   trunkName: string | null
   staleHeads: ReadonlySet<string>
+}
+
+function isHeadOf(request: RequestBadge, commit: CommitView): boolean {
+  return (
+    commit.localBookmarks.some((b) => b.name === request.headBranch) ||
+    commit.remoteBookmarks.some((b) => b.name === request.headBranch)
+  )
 }
 
 function sharedGraph(loaded: LoadedRepo, workingCopyFiles: ChangedFile[]): SharedGraph {

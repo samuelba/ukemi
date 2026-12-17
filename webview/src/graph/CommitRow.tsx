@@ -5,6 +5,7 @@ import type { CommitCi, CommitView, ViewSettings } from '../../../shared/protoco
 import { splitId } from '../shared/format'
 import { isDesktop, postMessage, vscodeContext } from '../shared/hostApi'
 import { BOOKMARK_MIME, RefBadges, RefRow, StateBadges } from './Badges'
+import { commitMenuContext } from './commitMenuContext'
 import {
   dropCommitAction,
   fileDropAction,
@@ -387,19 +388,13 @@ export const CommitRow = memo(function CommitRow(props: CommitRowProps) {
           props.onToggle(commit)
         }
       }}
-      data-vscode-context={vscodeContext({
-        webviewSection: 'ukemi.commit',
-        repoId,
-        commitId: commit.commitId,
-        isWorkingCopy: commit.isWorkingCopy,
-        isImmutable: commit.isImmutable,
-        isEmpty: commit.isEmpty,
-        hasConflict: commit.hasConflict,
-        isTrunk: commit.isTrunk,
-        hasRemotes: props.hasRemotes,
-        hasForge: props.hasForge,
-        hasRequest: commit.requests.length > 0,
-      })}
+      data-vscode-context={vscodeContext(
+        commitMenuContext(commit, {
+          repoId,
+          hasRemotes: props.hasRemotes,
+          hasForge: props.hasForge,
+        }),
+      )}
     >
       <GraphCell commit={commit} lanes={props.lanes} />
       <div className="commit-body">
