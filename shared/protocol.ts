@@ -61,6 +61,7 @@ export interface CommitView extends Commit {
   isTrunk: boolean
   // The newest change of a stack that is not based on the current trunk.
   isBehindTrunk: boolean
+  // Only the requests the graph shows, see shownRequests.
   requests: RequestBadge[]
 }
 

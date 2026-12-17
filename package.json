@@ -1318,7 +1318,7 @@
         {
           "command": "ukemi.commit.createRequest",
           "group": "4_share@3",
-          "when": "webviewId =~ /^ukemi\\.graph/ && webviewSection == 'ukemi.commit' && hasForge && !isImmutable && !hasRequest",
+          "when": "webviewId =~ /^ukemi\\.graph/ && webviewSection == 'ukemi.commit' && hasForge && !isImmutable && !hasOpenRequest",
           "alt": "ukemi.commit.createRequestNamed"
         },
         {

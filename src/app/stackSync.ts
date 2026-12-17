@@ -35,16 +35,6 @@ function conflictedNames(model: RepoModel): Set<string> {
   )
 }
 
-function uniqueRequests(model: RepoModel): RequestBadge[] {
-  const seen = new Map<number, RequestBadge>()
-  for (const commit of model.graph?.commits ?? []) {
-    for (const request of commit.requests) {
-      seen.set(request.number, request)
-    }
-  }
-  return [...seen.values()]
-}
-
 function localHeadCommit(model: RepoModel, branch: string): string | undefined {
   return model.graph?.commits.find((c) => c.localBookmarks.some((b) => b.name === branch))?.commitId
 }
@@ -109,7 +99,7 @@ export async function syncStacks(
   const skipped: string[] = []
   const replaced: string[] = []
   if (options.push) {
-    const heads = uniqueRequests(model)
+    const heads = model.graphRequests
       .filter((r) => isOpenRequest(r) && r.isMine)
       .map((r) => r.headBranch)
     await model.repo.fetch({ branches: [...heads, model.graph?.trunkName ?? 'main'] })
@@ -128,7 +118,7 @@ export async function syncStacks(
     }
   }
 
-  const requests = uniqueRequests(model)
+  const requests = model.graphRequests
   const changes = await plannedChanges(model, requests)
   const chains = buildStacks(withBases(requests, changes)).filter(
     (chain) =>
