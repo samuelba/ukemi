@@ -64,8 +64,9 @@ latest_version() {
     if has curl; then
         url="$(curl -fsSLI --proto '=https' -o /dev/null -w '%{url_effective}' "$repo/releases/latest")"
     elif has wget; then
-        url="$(wget -q --https-only -S --spider --max-redirect=0 "$repo/releases/latest" 2>&1 |
-            sed -n 's/^ *[Ll]ocation: *//p' | tr -d '\r' | tail -n 1)" || true
+        # Without -q, because wget2 then hides the headers too.
+        url="$(wget --https-only -S --spider --max-redirect=0 "$repo/releases/latest" 2>&1 |
+            tr -d '\r' | sed -n 's/^ *[Ll]ocation: *\([^ ]*\).*/\1/p' | tail -n 1)" || true
     else
         die "needs curl or wget"
     fi
