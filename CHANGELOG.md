@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.2](https://github.com/samuelba/ukemi/compare/v0.23.1...v0.23.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* find the latest release with wget2 when installing (@samuelba) ([135da93](https://github.com/samuelba/ukemi/commit/135da93d4c55211bc7e94bc9e560c0f745e22d49))
+
 ## [0.23.1](https://github.com/samuelba/ukemi/compare/v0.23.0...v0.23.1) (2026-12-17)
 
 
