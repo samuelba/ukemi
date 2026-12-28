@@ -1,4 +1,3 @@
-import { join } from 'node:path'
 import * as vscode from 'vscode'
 import type { CommandEnv, Workbench } from '../app/commands/context'
 import type { ReviewTarget } from '../app/review/reviewSession'
@@ -30,11 +29,10 @@ export function vscodeWorkbench(
     openFileAtRevision,
     // VS Code is the editor: the working copy's file opens in it, and its conflict lenses resolve.
     openEditor: async (model, commit, path) => {
+      await openFileAtRevision(model, commit, path)
       if (commit.isWorkingCopy) {
-        await vscode.window.showTextDocument(vscode.Uri.file(join(model.root, path)))
         return
       }
-      await openFileAtRevision(model, commit, path)
       void vscode.window.showInformationMessage(
         'Ukemi: only working-copy files can be edited here. Run "jj new" on the change to edit it.',
       )

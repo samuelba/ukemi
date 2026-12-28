@@ -192,7 +192,8 @@ export type WebviewMessage =
   | { type: 'listSuggesters' }
   | { type: 'suggestDescription'; requestId: string; commitId: string; suggester: string }
   | { type: 'cancelSuggestion'; requestId: string }
-  | { type: 'openFile'; commitId: string; path: string; mode: 'diff' | 'file' }
+  // `file` is the file as it was in the change, `workingCopy` the one on disk, for editing.
+  | { type: 'openFile'; commitId: string; path: string; mode: 'diff' | 'file' | 'workingCopy' }
   | {
       type: 'dropCommit'
       sourceId: string

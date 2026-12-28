@@ -813,6 +813,12 @@
         "icon": "$(diff)"
       },
       {
+        "command": "ukemi.file.openWorkingCopy",
+        "title": "Open Working Copy File",
+        "category": "Ukemi",
+        "icon": "$(go-to-file)"
+      },
+      {
         "command": "ukemi.file.edit",
         "title": "Edit File",
         "category": "Ukemi",
@@ -1458,13 +1464,18 @@
           "when": "webviewId =~ /^ukemi\\.graph/ && webviewSection == 'ukemi.file'"
         },
         {
-          "command": "ukemi.file.edit",
+          "command": "ukemi.file.openWorkingCopy",
           "group": "1_open@3",
+          "when": "webviewId =~ /^ukemi\\.graph/ && webviewSection == 'ukemi.file' && !isWorkingCopy"
+        },
+        {
+          "command": "ukemi.file.edit",
+          "group": "1_open@4",
           "when": "webviewId =~ /^ukemi\\.graph/ && webviewSection == 'ukemi.file' && !isImmutable && !isRemoved"
         },
         {
           "command": "ukemi.file.addToChat",
-          "group": "1_open@3",
+          "group": "1_open@5",
           "when": "webviewId =~ /^ukemi\\.graph/ && webviewSection == 'ukemi.file' && !isRemoved"
         },
         {
@@ -1519,7 +1530,7 @@
         },
         {
           "command": "ukemi.file.history",
-          "group": "1_open@4",
+          "group": "1_open@6",
           "when": "webviewId =~ /^ukemi\\.graph/ && webviewSection == 'ukemi.file'"
         },
         {
@@ -2417,6 +2428,10 @@
         },
         {
           "command": "ukemi.file.openDiff",
+          "when": "false"
+        },
+        {
+          "command": "ukemi.file.openWorkingCopy",
           "when": "false"
         },
         {

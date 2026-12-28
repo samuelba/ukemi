@@ -5,6 +5,7 @@ import type { RepoModel } from '../repo/repoModel'
 import { errorMessage } from '../util/logger'
 import type { CommandEnv } from './commands/context'
 import { SuggestionCancelled } from './describeSuggest/suggesters'
+import { openWorkingCopyFile } from './commands/fileCommands'
 import { initRepo } from './commands/globalCommands'
 import { savedRevsetByLabel, savedRevsetList, withSavedRevset } from '../../shared/savedRevsets'
 import { updateWhereItLives } from './settings'
@@ -116,7 +117,11 @@ export function createMessageHandler(env: CommandEnv, dispatch: CommandDispatche
         await suggestDescription(env, model, message)
         return
       case 'openFile': {
-        const commit = model.findCommit(message.commitId)
+        if (message.mode === 'workingCopy') {
+          await openWorkingCopyFile(env, model, message.path)
+          return
+        }
+        const commit = model.latestCommit(message.commitId)
         if (!commit) {
           return
         }

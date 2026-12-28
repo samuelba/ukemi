@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { conflictedChanges, conflictRepo, launch } from './launch'
+import { conflictedChanges, conflictRepo, fixtureRepo, launch } from './launch'
 
 test('resolves a conflict in a change below the working copy', async () => {
   const repo = conflictRepo()
@@ -56,6 +56,48 @@ test('edits a working-copy file and saves it with Ctrl+S', async () => {
 
     await expect(editor.locator('.editor-dirty')).toHaveCount(0, { timeout: 15_000 })
     expect(readFileSync(join(repo, 'notes.txt'), 'utf8')).toBe('one\ntwo\n')
+  } finally {
+    await app.close()
+  }
+})
+
+test('Ctrl+click on a file of an older change opens the working copy file', async () => {
+  const { app, page } = await launch(fixtureRepo())
+  try {
+    await page.locator('.commit', { hasText: 'add the cart total' }).first().click()
+    const file = page.locator('.detail-file-list .file', { hasText: 'cart.js' })
+    await file.click({ modifiers: ['ControlOrMeta'] })
+
+    const editor = page.locator('.editor-tab')
+    await expect(editor.locator('.editor-badge')).toHaveText('working copy')
+    await expect(editor.locator('.cm-content')).toContainText('let sum = 0')
+  } finally {
+    await app.close()
+  }
+})
+
+test('a double click on a file opens the file without its diff first', async () => {
+  const { app, page } = await launch(fixtureRepo())
+  try {
+    await page.locator('.commit', { hasText: 'add the cart total' }).first().click()
+    const file = page.locator('.detail-file-list .file', { hasText: 'cart.js' })
+    await expect(file).toBeVisible()
+    await page.evaluate(() => {
+      const shown: string[] = []
+      Object.assign(window, { shownKinds: shown })
+      window.addEventListener('message', ({ data }) => {
+        if (data?.type === 'desktop.diff') {
+          shown.push(data.document.kind)
+        }
+      })
+    })
+    // Holds each press, so the two clicks are as far apart as a user's.
+    await file.dblclick({ delay: 100 })
+
+    await expect(page.locator('.detail-diff')).toContainText('let total = 0')
+    // Longer than a click waits for a second one.
+    await page.waitForTimeout(1000)
+    expect(await page.evaluate(() => Reflect.get(window, 'shownKinds'))).toEqual(['file'])
   } finally {
     await app.close()
   }
