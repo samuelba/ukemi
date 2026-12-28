@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.24.0](https://github.com/samuelba/ukemi/compare/v0.23.1...v0.24.0) (2026-12-28)
+
+
+### Features
+
+* **graph:** open the working copy file from any change (@samuelba) ([0f738da](https://github.com/samuelba/ukemi/commit/0f738da4a276902fbf44ce0e70e9ca0363f968c3))
+
+
+### Bug Fixes
+
+* find the latest release with wget2 when installing (@samuelba) ([135da93](https://github.com/samuelba/ukemi/commit/135da93d4c55211bc7e94bc9e560c0f745e22d49))
+
 ## [0.23.1](https://github.com/samuelba/ukemi/compare/v0.23.0...v0.23.1) (2026-12-17)
 
 
