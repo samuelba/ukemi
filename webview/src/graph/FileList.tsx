@@ -4,6 +4,7 @@ import type { ChangedFilesView, CommitView } from '../../../shared/protocol'
 import { fileDragTransfer } from '../../../shared/fileUri'
 import { splitPath } from '../shared/format'
 import { isDesktop, postMessage, vscodeContext } from '../shared/hostApi'
+import { createFileOpener } from './fileClicks'
 import { filePreviewMessage } from './previewFile'
 import { dragModifiers } from './dragModifiers'
 import { buildFileTree, type FileTreeNode } from '../../../shared/fileTree'
@@ -19,6 +20,8 @@ export const FILE_LOCKED_MIME = 'application/x-ukemi-file-locked'
 const URI_LIST_MIME = 'text/uri-list'
 // Workbench drag type that chat (Cursor and VS Code) turns into a file attachment.
 const RESOURCE_URLS_MIME = 'ResourceURLs'
+
+const fileOpener = createFileOpener(postMessage)
 
 interface FileListProps {
   commit: CommitView
@@ -93,8 +96,11 @@ function FileRow({
   isTabStop,
 }: FileRowProps) {
   const { name, dir } = splitPath(file.path)
-  const open = (mode: 'diff' | 'file') =>
-    postMessage({ type: 'openFile', commitId: commit.commitId, path: file.path, mode })
+  const clicked = {
+    commitId: commit.commitId,
+    path: file.path,
+    isConflicted: file.isConflicted,
+  }
   const onDragStart = (event: DragEvent) => {
     event.stopPropagation()
     dragModifiers.onDragStart(event, false)
@@ -127,11 +133,11 @@ function FileRow({
       onDragEnd={() => dragModifiers.onDragEnd()}
       onClick={(event) => {
         event.stopPropagation()
-        open(file.isConflicted ? 'file' : 'diff')
+        fileOpener.click(clicked, event)
       }}
       onDoubleClick={(event) => {
         event.stopPropagation()
-        open('file')
+        fileOpener.doubleClick(clicked, event)
       }}
       onKeyDown={(event) => {
         // Enter does what a click does, Shift+Enter what a double click does.
@@ -141,7 +147,12 @@ function FileRow({
         const action = treeKeyAction(event)
         if (action === 'activate' || action === 'open') {
           event.preventDefault()
-          open(action === 'open' || file.isConflicted ? 'file' : 'diff')
+          fileOpener.open({
+            type: 'openFile',
+            commitId: commit.commitId,
+            path: file.path,
+            mode: action === 'open' || file.isConflicted ? 'file' : 'diff',
+          })
         }
       }}
       data-vscode-context={vscodeContext({
@@ -376,7 +387,7 @@ export function previewMovedFile(item: HTMLElement): void {
   }
   const message = filePreviewMessage(item.dataset)
   if (message) {
-    postMessage(message)
+    fileOpener.open(message)
   }
 }
 

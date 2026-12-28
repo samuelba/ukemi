@@ -1,4 +1,4 @@
-import type { WebviewMessage } from '../../../shared/protocol'
+import type { OpenFileMessage } from './fileClicks'
 
 export interface FilePreviewData {
   readonly [key: string]: string | undefined
@@ -6,7 +6,7 @@ export interface FilePreviewData {
 
 // What a file row shows when the arrows land on it: its diff, like a click, but never the conflict
 // editor, which opens a tab. Commit and folder rows carry no preview data and open nothing.
-export function filePreviewMessage(data: FilePreviewData): WebviewMessage | null {
+export function filePreviewMessage(data: FilePreviewData): OpenFileMessage | null {
   const commitId = data.previewCommitId
   const path = data.previewPath
   if (!commitId || !path) {

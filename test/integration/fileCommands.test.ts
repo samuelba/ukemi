@@ -1,8 +1,11 @@
-import { existsSync, readFileSync, renameSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import type { ChangedFile } from '../../shared/model'
+import type { CommitView } from '../../shared/protocol'
 import type { CommandEnv } from '../../src/app/commands/context'
 import { fileCommands } from '../../src/app/commands/fileCommands'
+import { createMessageHandler } from '../../src/app/messages'
 import { editorFileCommands } from '../../src/vscode/commands/editorCommands'
 import { Operations } from '../../src/app/operations'
 import { RepoModel } from '../../src/repo/repoModel'
@@ -53,6 +56,100 @@ describe('discard', () => {
     expect(existsSync(join(root, 'old.txt'))).toBe(true)
     expect(existsSync(join(root, 'new.txt'))).toBe(false)
   })
+})
+
+describe('open the working copy file', () => {
+  let opened: Array<{ changeId: string; isWorkingCopy: boolean; path: string }>
+  let warnings: string[]
+  let env: CommandEnv
+
+  beforeEach(async () => {
+    writeFile(root, 'a.txt', 'a\n')
+    jj(root, 'commit', '-m', 'base')
+    await model.refresh()
+    opened = []
+    warnings = []
+    env = {
+      registry: { modelFor: () => model, activeModel: model },
+      logger: NULL_LOGGER,
+      ui: { warn: async (text: string) => void warnings.push(text) },
+      workbench: {
+        openEditor: async (_model: RepoModel, commit: CommitView, path: string) =>
+          void opened.push({
+            changeId: commit.changeId,
+            isWorkingCopy: commit.isWorkingCopy,
+            path,
+          }),
+      },
+    } as unknown as CommandEnv
+  })
+
+  const older = () => model.graph?.commits.find((c) => !c.isWorkingCopy)?.commitId ?? ''
+  const workingCopyFile = () => ({
+    changeId: model.graph?.commits.find((c) => c.isWorkingCopy)?.changeId,
+    isWorkingCopy: true,
+    path: 'a.txt',
+  })
+
+  test('opens the file of an older change for editing in the working copy', async () => {
+    await fileCommands(env)['ukemi.file.openWorkingCopy']?.({ commitId: older(), path: 'a.txt' })
+
+    expect(opened).toEqual([workingCopyFile()])
+    expect(warnings).toEqual([])
+  })
+
+  test('does the same for a Ctrl+click in the graph', async () => {
+    const handle = createMessageHandler(env, async () => {})
+    await handle({ type: 'openFile', commitId: older(), path: 'a.txt', mode: 'workingCopy' })
+
+    expect(opened).toEqual([workingCopyFile()])
+  })
+
+  test('warns when the file no longer exists', async () => {
+    rmSync(join(root, 'a.txt'))
+
+    await fileCommands(env)['ukemi.file.openWorkingCopy']?.({ commitId: older(), path: 'a.txt' })
+
+    expect(opened).toEqual([])
+    expect(warnings).toEqual(['Ukemi: a.txt does not exist in the working copy.'])
+  })
+
+  test('opens the file from the menu when its change is gone from the graph', async () => {
+    const context = { commitId: '0'.repeat(40), path: 'a.txt' }
+    await fileCommands(env)['ukemi.file.openWorkingCopy']?.(context)
+
+    expect(opened).toEqual([workingCopyFile()])
+    expect(warnings).toEqual([])
+  })
+})
+
+test('a click opens the diff of a change that was rewritten since', async () => {
+  writeFile(root, 'a.txt', 'a\n')
+  await model.refresh()
+  const clicked = model.graph?.commits.find((c) => c.isWorkingCopy)
+  writeFile(root, 'late.txt', 'x\n')
+  model.markDirty()
+  await model.refresh()
+  const current = model.graph?.commits.find((c) => c.isWorkingCopy)
+  expect(current?.commitId).not.toBe(clicked?.commitId)
+  const opened: string[] = []
+  const env = {
+    registry: { activeModel: model },
+    workbench: {
+      openFileDiff: async (_model: RepoModel, commit: CommitView, file: ChangedFile) =>
+        void opened.push(`${commit.commitId} ${file.path}`),
+    },
+  } as unknown as CommandEnv
+
+  const handle = createMessageHandler(env, async () => {})
+  await handle({
+    type: 'openFile',
+    commitId: clicked?.commitId ?? '',
+    path: 'a.txt',
+    mode: 'diff',
+  })
+
+  expect(opened).toEqual([`${current?.commitId} a.txt`])
 })
 
 describe('absorb', () => {

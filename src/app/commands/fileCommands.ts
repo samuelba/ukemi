@@ -1,14 +1,16 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { changedPathsInDirectory } from '../../../shared/fileTree'
 import { changeRevision } from '../../jj/revsets'
 import { JjError } from '../../jj/runner'
 import { appendIgnoreLine, ignoreLine } from '../../util/gitignore'
 import type { ChangedFile } from '../../../shared/model'
+import type { RepoModel } from '../../repo/repoModel'
 import { confirm } from '../ui'
 import { absorbChanges } from './commitCommands'
 import {
   contextCommit,
+  contextModel,
   parseContext,
   shortId,
   type CommandEnv,
@@ -205,11 +207,42 @@ async function untrack(env: CommandEnv, { model, file }: FileTarget): Promise<vo
   })
 }
 
+async function isFile(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isFile()
+  } catch {
+    return false
+  }
+}
+
+// Opens the file on disk for editing, whichever change it was picked from.
+export async function openWorkingCopyFile(
+  env: CommandEnv,
+  model: RepoModel,
+  path: string,
+): Promise<void> {
+  if (!(await isFile(join(model.root, path)))) {
+    void env.ui.warn(`Ukemi: ${path} does not exist in the working copy.`)
+    return
+  }
+  const target = contextCommit(env, { repoId: model.root })
+  if (target) {
+    await env.workbench.openEditor(model, target.commit, path)
+  }
+}
+
 export function fileCommands(env: CommandEnv): Record<string, Handler> {
   return {
     'ukemi.file.open': withFile(env, ({ model, commit, file }) =>
       env.workbench.openFileAtRevision(model, commit, file.path),
     ),
+    'ukemi.file.openWorkingCopy': async (arg) => {
+      const ctx = parseContext(arg)
+      const model = contextModel(env, ctx)
+      if (model && ctx.path) {
+        await openWorkingCopyFile(env, model, ctx.path)
+      }
+    },
     'ukemi.file.edit': withFile(env, ({ model, commit, file }) =>
       env.workbench.openEditor(model, commit, file.path),
     ),
