@@ -5,14 +5,12 @@
 
 ### Features
 
-* **graph:** open the working copy file from any change ([299da52](https://github.com/samuelba/ukemi/commit/299da523b849a09cf8ef6cc2892cc0815a8dc0bd))
-* **graph:** open the working copy file from any change ([0f738da](https://github.com/samuelba/ukemi/commit/0f738da4a276902fbf44ce0e70e9ca0363f968c3))
+* **graph:** open the working copy file from any change (@samuelba) ([0f738da](https://github.com/samuelba/ukemi/commit/0f738da4a276902fbf44ce0e70e9ca0363f968c3))
 
 
 ### Bug Fixes
 
-* find the latest release with wget2 when installing ([a3eca47](https://github.com/samuelba/ukemi/commit/a3eca4760dd7a5420d9cc3a9461051e073f33757))
-* find the latest release with wget2 when installing ([135da93](https://github.com/samuelba/ukemi/commit/135da93d4c55211bc7e94bc9e560c0f745e22d49))
+* find the latest release with wget2 when installing (@samuelba) ([135da93](https://github.com/samuelba/ukemi/commit/135da93d4c55211bc7e94bc9e560c0f745e22d49))
 
 ## [0.23.1](https://github.com/samuelba/ukemi/compare/v0.23.0...v0.23.1) (2026-12-17)
 
